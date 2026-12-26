@@ -110,7 +110,10 @@ body {
    所以可以定高。 */
 .page-fit {
   height: min(
-    calc(100dvh - 6.25rem - max(0.75rem, env(safe-area-inset-bottom))),
+    calc(
+      100dvh - 10rem - env(safe-area-inset-top) -
+        max(0.75rem, env(safe-area-inset-bottom))
+    ),
     46rem
   );
   min-height: 30rem;
@@ -127,7 +130,10 @@ body {
 .page-fit-grow {
   min-height: clamp(
     30rem,
-    calc(100dvh - 6.5rem - max(0.75rem, env(safe-area-inset-bottom))),
+    calc(
+      100dvh - 10.25rem - env(safe-area-inset-top) -
+        max(0.75rem, env(safe-area-inset-bottom))
+    ),
     46rem
   );
 }

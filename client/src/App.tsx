@@ -37,6 +37,7 @@ import {
   Save,
   Settings2,
   RefreshCw,
+  Download,
   Scale,
   SlidersHorizontal,
   ShoppingBag,
@@ -58,6 +59,7 @@ import { api, type ApiResponse } from "./api";
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
+const APP_VERSION = "1.0.1";
 
 type Snapshot = NonNullable<ApiResponse<typeof api, "getSnapshot">["snapshot"]>;
 type InstallmentItem = Snapshot["installments"]["items"][number];
@@ -1845,6 +1847,9 @@ function MineInfoPage({
   closing: boolean;
   onBack: () => void;
 }) {
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [latestRelease, setLatestRelease] = useState<{ version: string; url: string } | null>(null);
+  const [updateMessage, setUpdateMessage] = useState("");
   const config = {
     profile: { title: "个人与设置", Icon: CircleUserRound, iconClassName: "text-[#3e7cb1]" },
     categories: { title: "分类管理", Icon: Tags, iconClassName: "text-[var(--amber)]" },
@@ -1940,11 +1945,67 @@ function MineInfoPage({
           </>
         ) : null}
         {page === "about" ? (
-          <p className={noteClass}>
-            Ownly 是你的个人账本：记账、账户余额、储蓄目标和分期都保存在手机本地。
-            <br />
-            现在是网页版；之后迁移成 app 时，版本号和更新说明会放在这里。
-          </p>
+          <>
+            <p className={noteClass}>
+              Ownly 是你的个人账本：记账、账户余额、储蓄目标和分期都保存在手机本地。
+            </p>
+            <div className="mt-4 flex items-center justify-between rounded-2xl bg-[var(--surface-alt)] px-4 py-3">
+              <span className="text-sm text-[var(--dim)]">当前版本</span>
+              <span className="text-sm font-semibold text-[var(--text)]">v{APP_VERSION}</span>
+            </div>
+            <button
+              type="button"
+              disabled={updateChecking}
+              onClick={async () => {
+                if (updateChecking) return;
+                setUpdateChecking(true);
+                setLatestRelease(null);
+                setUpdateMessage("");
+                try {
+                  const response = await fetch("https://api.github.com/repos/yyyao8/Ownly-APK/releases/latest", {
+                    headers: { Accept: "application/vnd.github+json" },
+                    signal: AbortSignal.timeout(15000),
+                  });
+                  if (!response.ok) throw new Error("release request failed");
+                  const release = await response.json() as {
+                    tag_name?: string;
+                    assets?: Array<{ name?: string; browser_download_url?: string }>;
+                  };
+                  const tag = release.tag_name?.trim();
+                  if (!tag) throw new Error("missing release tag");
+                  const version = tag.replace(/^v/i, "");
+                  if (version === APP_VERSION) {
+                    setUpdateMessage("已是最新版本");
+                  } else {
+                    const apk = release.assets?.find((asset) => asset.name?.toLowerCase().endsWith(".apk") && asset.browser_download_url);
+                    if (!apk?.browser_download_url) throw new Error("release has no APK");
+                    setLatestRelease({ version, url: apk.browser_download_url });
+                  }
+                } catch {
+                  setUpdateMessage("检查失败，请检查网络");
+                } finally {
+                  setUpdateChecking(false);
+                }
+              }}
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--surface-alt)] px-4 py-3 text-sm font-semibold text-[var(--accent)] transition disabled:opacity-60"
+            >
+              <RefreshCw size={16} className={updateChecking ? "animate-spin" : ""} aria-hidden />
+              {updateChecking ? "检查中…" : "检查更新"}
+            </button>
+            {updateMessage ? <p role="status" className="mt-3 text-sm text-[var(--dim)]">{updateMessage}</p> : null}
+            {latestRelease ? (
+              <div role="status" className="mt-3 rounded-2xl bg-[var(--surface-alt)] p-4">
+                <p className="text-sm text-[var(--text)]">发现新版本 v{latestRelease.version}</p>
+                <button
+                  type="button"
+                  onClick={() => window.open(latestRelease.url, "_system")}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-white"
+                >
+                  <Download size={16} aria-hidden />下载更新
+                </button>
+              </div>
+            ) : null}
+          </>
         ) : null}
       </section>
     </SubPage>
@@ -7977,8 +8038,21 @@ export function App() {
 
   return (
     <div className="min-h-screen">
+      {tab !== "mine" ? (
+        <header className="fixed inset-x-0 top-[env(safe-area-inset-top)] z-10 h-14 px-4 pt-2">
+          <div className="glass mx-auto flex h-full max-w-2xl items-center rounded-2xl px-4">
+            <h1 className="font-[family-name:var(--font-ledger)] text-lg font-semibold text-[var(--text)]">
+              {TABS.find((item) => item.id === tab)?.label}
+            </h1>
+          </div>
+        </header>
+      ) : null}
       <main
-        className={`mx-auto w-full max-w-2xl px-4 pt-5 ${
+        className={`mx-auto w-full max-w-2xl px-4 ${
+          tab === "mine"
+            ? "pt-5"
+            : "pt-[calc(5rem+env(safe-area-inset-top))]"
+        } ${
           tab === "overview" || tab === "savings"
             ? // 总览 / 账户高度不够时整页滑动，底部留出菜单的高度，
               // 滑到底最后一张卡不被菜单遮住（见 .page-fit-grow）。
