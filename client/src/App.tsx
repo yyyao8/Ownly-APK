@@ -53,13 +53,21 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { api, type ApiResponse } from "./api";
+
+type AppUpdaterPlugin = {
+  downloadApk(options: { url: string }): Promise<{ bytes: number }>;
+  installApk(): Promise<void>;
+  addListener(eventName: "downloadProgress", listener: (event: { received: number; total: number; percent: number }) => void): Promise<PluginListenerHandle>;
+};
+const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 
 // Server-side input limits for the edit forms (the fields record of an
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.0.2";
+const APP_VERSION = "1.0.3";
 
 type Snapshot = NonNullable<ApiResponse<typeof api, "getSnapshot">["snapshot"]>;
 type InstallmentItem = Snapshot["installments"]["items"][number];
@@ -1850,6 +1858,9 @@ function MineInfoPage({
   const [updateChecking, setUpdateChecking] = useState(false);
   const [latestRelease, setLatestRelease] = useState<{ version: string; url: string } | null>(null);
   const [updateMessage, setUpdateMessage] = useState("");
+  const [updateDownloading, setUpdateDownloading] = useState(false);
+  const [updateInstalling, setUpdateInstalling] = useState(false);
+  const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
   const config = {
     profile: { title: "个人与设置", Icon: CircleUserRound, iconClassName: "text-[#3e7cb1]" },
     categories: { title: "分类管理", Icon: Tags, iconClassName: "text-[var(--amber)]" },
@@ -1998,11 +2009,56 @@ function MineInfoPage({
                 <p className="text-sm text-[var(--text)]">发现新版本 v{latestRelease.version}</p>
                 <button
                   type="button"
-                  onClick={() => window.open(latestRelease.url, "_system")}
-                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-white"
+                  disabled={updateDownloading || updateInstalling}
+                  onClick={async () => {
+                    if (updateDownloading) return;
+                    setUpdateDownloading(true);
+                    setDownloadPercent(0);
+                    setUpdateMessage("");
+                    let listener: PluginListenerHandle | undefined;
+                    try {
+                      listener = await appUpdater.addListener("downloadProgress", (progress) => {
+                        setDownloadPercent(progress.percent >= 0 ? progress.percent : null);
+                      });
+                      await appUpdater.downloadApk({ url: latestRelease.url });
+                    } catch {
+                      setUpdateMessage("下载失败，请检查网络");
+                      setUpdateDownloading(false);
+                      setDownloadPercent(null);
+                      await listener?.remove();
+                      return;
+                    }
+                    await listener?.remove();
+                    setDownloadPercent(100);
+                    setUpdateMessage("下载完成，正在打开系统安装界面…");
+                    setUpdateDownloading(false);
+                    setUpdateInstalling(true);
+                    try {
+                      await appUpdater.installApk();
+                    } catch {
+                      setUpdateMessage("未授予安装权限或无法打开安装界面，请在系统设置中允许安装未知应用后重试");
+                    } finally {
+                      setUpdateInstalling(false);
+                      setUpdateDownloading(false);
+                    }
+                  }}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-60"
                 >
-                  <Download size={16} aria-hidden />下载更新
+                  <Download size={16} aria-hidden />{updateDownloading ? "正在下载…" : updateInstalling ? "等待安装授权…" : "下载更新"}
                 </button>
+                {updateDownloading ? (
+                  <div className="mt-3" aria-live="polite">
+                    <div className="h-2 overflow-hidden rounded-full bg-[var(--border)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--accent)] transition-[width]"
+                        style={{ width: `${downloadPercent ?? 8}%` }}
+                      />
+                    </div>
+                    <p className="mt-1 text-xs text-[var(--dim)]">
+                      {downloadPercent === null ? "正在下载…" : `下载进度 ${downloadPercent}%`}
+                    </p>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </>
