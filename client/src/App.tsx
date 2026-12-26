@@ -54,6 +54,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+import { App as CapacitorApp } from "@capacitor/app";
 import { api, type ApiResponse } from "./api";
 
 type AppUpdaterPlugin = {
@@ -67,7 +68,22 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.0.5";
+const APP_VERSION = "1.0.6";
+
+const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
+function useBackDismiss(active: boolean, dismiss: () => void) {
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
+  useEffect(() => {
+    if (!active) return;
+    const entry = { id: Symbol("back-dismiss"), dismiss: () => dismissRef.current() };
+    backDismissals.push(entry);
+    return () => {
+      const index = backDismissals.findIndex((item) => item.id === entry.id);
+      if (index >= 0) backDismissals.splice(index, 1);
+    };
+  }, [active]);
+}
 
 type Snapshot = NonNullable<ApiResponse<typeof api, "getSnapshot">["snapshot"]>;
 type InstallmentItem = Snapshot["installments"]["items"][number];
@@ -309,6 +325,9 @@ function useBottomSheet<T>() {
       setBusy(false);
     }, 260);
   };
+  useBackDismiss(Boolean(sheet), () => {
+    if (!busy) close();
+  });
   // 弹窗在场时锁住页面滚动，Esc 关闭（保存中除外）。
   useEffect(() => {
     if (!sheet) return;
@@ -358,6 +377,7 @@ function useBubble() {
     if (mounted && !closing) close();
     else open();
   };
+  useBackDismiss(mounted, close);
   useEffect(
     () => () => {
       if (closeTimer.current !== null)
@@ -2675,6 +2695,7 @@ function SubscriptionsSection({ snapshot }: { snapshot: Snapshot }) {
   const subs = snapshot.subscriptions;
   const [formItem, setFormItem] = useState<SubscriptionItem | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  useBackDismiss(formOpen, () => setFormOpen(false));
   const [editNote, setEditNote] = useState<string | null>(null);
   const edit = useFinanceEdit(setEditNote);
   const toggleStatus = (item: SubscriptionItem) => {
@@ -3281,6 +3302,7 @@ function AccountEditForm({
   );
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  useBackDismiss(confirmDelete, () => setConfirmDelete(false));
   const edit = useFinanceEdit((message) => {
     setFormError(message);
     if (message.startsWith("已保存")) onClose();
@@ -4363,6 +4385,7 @@ function GoalCard({
   onEdit: () => void;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  useBackDismiss(confirmDelete, () => setConfirmDelete(false));
   const [note, setNote] = useState<string | null>(null);
   const edit = useFinanceEdit(setNote);
   const color = goalColor(goal, index);
@@ -4525,6 +4548,7 @@ function PlanCard({
   onEdit: () => void;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  useBackDismiss(confirmDelete, () => setConfirmDelete(false));
   const [note, setNote] = useState<string | null>(null);
   const edit = useFinanceEdit(setNote);
   const isDeposit = plan.kind === "deposit";
@@ -5560,6 +5584,7 @@ function RecordEditForm({
   const [noteText, setNoteText] = useState(initial?.note ?? "");
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  useBackDismiss(confirmDelete, () => setConfirmDelete(false));
   const edit = useFinanceEdit((message) => {
     setFormError(message);
     if (message.startsWith("已保存")) onClose();
@@ -8014,6 +8039,8 @@ export function App() {
       | MineInfoPageId
       | AccountCardId,
   ) => {
+    exitArmedUntil.current = 0;
+    setExitToast(false);
     if (subTimer.current !== null) window.clearTimeout(subTimer.current);
     setSubClosing(false);
     setSubPage(page);
@@ -8040,6 +8067,49 @@ export function App() {
       setSubClosing(false);
     }, 280);
   };
+  const backActionRef = useRef<() => void>(() => undefined);
+  const exitArmedUntil = useRef(0);
+  const exitToastTimer = useRef<number | null>(null);
+  const [exitToast, setExitToast] = useState(false);
+  backActionRef.current = () => {
+    const topDismissal = backDismissals[backDismissals.length - 1];
+    if (topDismissal) {
+      exitArmedUntil.current = 0;
+      setExitToast(false);
+      topDismissal.dismiss();
+      return;
+    }
+    if (subPage) {
+      exitArmedUntil.current = 0;
+      setExitToast(false);
+      closeSubPage();
+      return;
+    }
+    if (Date.now() <= exitArmedUntil.current) {
+      exitArmedUntil.current = 0;
+      if (exitToastTimer.current !== null) window.clearTimeout(exitToastTimer.current);
+      setExitToast(false);
+      void CapacitorApp.exitApp();
+      return;
+    }
+    exitArmedUntil.current = Date.now() + 2000;
+    setExitToast(true);
+    if (exitToastTimer.current !== null) window.clearTimeout(exitToastTimer.current);
+    exitToastTimer.current = window.setTimeout(() => setExitToast(false), 2000);
+  };
+  useEffect(() => {
+    let active = true;
+    let listener: PluginListenerHandle | null = null;
+    void CapacitorApp.addListener("backButton", () => backActionRef.current()).then((handle) => {
+      if (active) listener = handle;
+      else void handle.remove();
+    });
+    return () => {
+      active = false;
+      if (listener) void listener.remove();
+      if (exitToastTimer.current !== null) window.clearTimeout(exitToastTimer.current);
+    };
+  }, []);
   const selectTab = (id: TabId) => {
     // 在二级页里直接点底部菜单离开，也算看完退出，同样显示对应卡。
     revealViewedCard();
@@ -8094,6 +8164,11 @@ export function App() {
 
   return (
     <div className="min-h-screen">
+      {exitToast ? (
+        <div className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] left-1/2 z-[100] -translate-x-1/2 rounded-full bg-[var(--text)] px-4 py-2 text-sm text-white shadow-lg" role="status">
+          再滑一次退出
+        </div>
+      ) : null}
       {tab !== "mine" ? (
         <header className="fixed inset-x-0 top-[env(safe-area-inset-top)] z-10 h-14 px-4 pt-2">
           <div className="glass mx-auto flex h-full max-w-2xl items-center rounded-2xl px-4">
