@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Ownly</string>
+    <string name="title_activity_main">Ownly</string>
+    <string name="package_name">com.young.ownly</string>
+    <string name="custom_url_scheme">com.young.ownly</string>
+</resources>

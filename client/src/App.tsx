@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import {
   ArrowRightLeft,
   Banknote,
@@ -53,18 +52,15 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
-import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
 
 // Server-side input limits for the edit forms (the fields record of an
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
-const FIELDS = actionFields<typeof Actions>();
+const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
 
 type Snapshot = NonNullable<ApiResponse<typeof api, "getSnapshot">["snapshot"]>;
 type InstallmentItem = Snapshot["installments"]["items"][number];
-type AssetMonth = Snapshot["assets"]["months"][number];
 type SubscriptionItem = NonNullable<Snapshot["subscriptions"]>[number];
 type SalaryMonth = NonNullable<Snapshot["salary"]>[number];
 type RecordItem = NonNullable<Snapshot["records"]>[number];
@@ -120,10 +116,7 @@ function defaultAccount(snapshot: Snapshot, type: "支出" | "收入"): AccountI
   );
 }
 
-// --- Editing: the space writes straight into the database -------------
-// Every edit goes through the upsertFinanceRows action and lands in the
-// Ownly SQLite database immediately; the sheet picks it up on the
-// periodic three-way sync (database wins on conflict).
+// --- Editing: account and ledger changes are saved locally -------------
 
 type EditTable =
   | "accounts"
@@ -547,11 +540,6 @@ function EyeToggleButton({
       {hidden ? <EyeOff size={19} aria-hidden /> : <Eye size={19} aria-hidden />}
     </button>
   );
-}
-
-// 隐藏时金额统一显示 ****（进度条和占比图形照常，百分比另行变 **%）。
-function moneyText(hidden: boolean, value: number): string {
-  return hidden ? "****" : fmt(value);
 }
 
 function fmtSyncTime(iso: string): string {
@@ -1953,7 +1941,7 @@ function MineInfoPage({
         ) : null}
         {page === "about" ? (
           <p className={noteClass}>
-            Ownly 是你的个人账本：记账、账户余额、储蓄目标和分期都以数据库为中心实时更新，表格定期三方同步。
+            Ownly 是你的个人账本：记账、账户余额、储蓄目标和分期都保存在手机本地。
             <br />
             现在是网页版；之后迁移成 app 时，版本号和更新说明会放在这里。
           </p>
@@ -2003,7 +1991,7 @@ function DataManagePage({
   onBack,
 }: {
   fetchedAt: string | null;
-  source: "database" | "cache" | null;
+  source: "database" | "cache" | "local" | null;
   syncNote: string | null;
   refreshing: boolean;
   onRefresh: () => void;
@@ -2026,20 +2014,20 @@ function DataManagePage({
           title="数据同步"
         >
           <p className="text-sm leading-relaxed text-[var(--dim)]">
-            数据以数据库为中心，这里改的实时进数据库。
+            数据保存在手机本地，这里改动后会立即保存。
             <br />
-            表格保留着，每 6 小时和数据库三方同步一次；表格里改的也会定期进数据库，两边都改了以数据库为准。
+            账本数据会在应用重启后保留在这台设备上。
             {fetchedAt ? (
               <>
                 <br />
                 上次读取：{fmtSyncTime(fetchedAt)}
-                {source === "cache" ? "（数据库暂时连不上，先看上次的）" : ""}
+                {source === "cache" ? "（显示上次保存的数据）" : ""}
               </>
             ) : null}
           </p>
           <button
             type="button"
-            aria-label="从数据库刷新"
+            aria-label="刷新本地数据"
             disabled={refreshing}
             onClick={onRefresh}
             className="mt-4 flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
@@ -2068,7 +2056,7 @@ function DataManagePage({
           <p className="text-sm leading-relaxed text-[var(--dim)]">
             备份本地数据、从备份恢复，功能之后再做。
             <br />
-            现在数据以数据库为中心，表格每 6 小时和数据库三方同步一次，表格本身就是一份能看的备份。
+            卸载应用或清除应用数据会移除本地账本。
           </p>
         </DataManageSection>
         <DataManageSection
@@ -2079,7 +2067,7 @@ function DataManagePage({
           <p className="text-sm leading-relaxed text-[var(--dim)]">
             导出账本文件、从别处导入数据，功能之后再做，换手机时旧机导出、新机导入这一对会一起上。
             <br />
-            现在想看纯数据，可以去表格里看，表格和数据库定期三方同步。
+            导入导出功能完成前，建议换机前先保留旧设备上的应用数据。
           </p>
         </DataManageSection>
       </div>
@@ -7989,7 +7977,6 @@ export function App() {
 
   return (
     <div className="min-h-screen">
-      <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <main
         className={`mx-auto w-full max-w-2xl px-4 pt-5 ${
           tab === "overview" || tab === "savings"
@@ -8506,7 +8493,7 @@ export function App() {
                     />
                   </MineGroupCard>
                   <p className="shrink-0 px-2 text-center text-[11px] leading-snug text-[var(--dim)]">
-                    在这里修改的设置会影响本地数据库，表格会在之后同步到备份来源（如云端或其他设备）。
+                    账本和设置保存在这台手机上；目前不提供云端同步或自动备份。
                   </p>
                 </div>
               ) : null}
