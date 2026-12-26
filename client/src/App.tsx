@@ -67,7 +67,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.0.3";
+const APP_VERSION = "1.0.4";
 
 type Snapshot = NonNullable<ApiResponse<typeof api, "getSnapshot">["snapshot"]>;
 type InstallmentItem = Snapshot["installments"]["items"][number];
