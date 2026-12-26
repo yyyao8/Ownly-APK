@@ -1,0 +1,393 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+
+  --font-ledger: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC",
+    "SimSun", serif;
+}
+
+:root {
+  /* White page with a liquid-glass UI: the user asked for a white
+     background, so the page stays light regardless of system theme. */
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: rgba(255, 255, 255, 0.55);
+  --surface-alt: rgba(90, 84, 70, 0.1);
+  --text: #211d16;
+  --dim: #6f6a5e;
+  --border: rgba(33, 29, 22, 0.09);
+  --accent: #1d5c4d;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(29, 92, 77, 0.12);
+  --amber: #d97706;
+  --amber-soft: rgba(217, 119, 6, 0.12);
+  --clay: #c0563f;
+  --clay-soft: rgba(192, 86, 63, 0.12);
+  --radius: 20px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-alt);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+/* The white base carries very soft washes of the page's own accent
+   colors, fixed in place: the frosted glass cards blur and tint over
+   them, which is what makes the liquid-glass effect readable on white. */
+body {
+  /* Explicit Chinese font stack: without it some phones pick a
+     non-Chinese fallback font for han characters and the glyphs look
+     garbled. */
+  font-family:
+    -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  background:
+    radial-gradient(620px 420px at 12% -4%, rgba(76, 179, 152, 0.17), transparent 62%),
+    radial-gradient(520px 400px at 94% 10%, rgba(232, 163, 61, 0.16), transparent 62%),
+    radial-gradient(560px 480px at 88% 96%, rgba(62, 124, 177, 0.13), transparent 62%),
+    radial-gradient(500px 420px at 4% 88%, rgba(224, 127, 104, 0.13), transparent 62%),
+    #ffffff;
+  background-attachment: fixed;
+}
+
+/* Liquid glass surface: translucent white gradient, backdrop blur and
+   saturation, a bright rim, an inner top highlight, and a soft float
+   shadow so cards lift off the white page. */
+.glass {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(255, 255, 255, 0.45) 55%,
+    rgba(255, 255, 255, 0.6) 100%
+  );
+  -webkit-backdrop-filter: blur(18px) saturate(1.7);
+  backdrop-filter: blur(18px) saturate(1.7);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow:
+    0 10px 34px rgba(43, 38, 32, 0.09),
+    0 2px 8px rgba(43, 38, 32, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* Card press feedback: glass cards dip slightly while pressed, the
+   same tactile response the buttons have, so tapping a card (the 总览
+   headline tiles, each section card) visibly registers. The dip is
+   gentler than a button's because the surface is much larger. */
+.card-press {
+  transition: transform 0.15s ease;
+}
+.card-press:active {
+  transform: scale(0.985);
+}
+
+/* 记账 / 统计 / 我的 / 账户一屏放下：高度 = 视口减去顶部内边距
+   （pt-5）和底部菜单（菜单本体约 73px + 底部安全区 + 一点间隙），
+   各卡片 flex 按比例分这段高度（记账页流水卡吃剩余高度、内部
+   滑动；统计页支出统计卡吃满、树状图 flex 伸缩；我的页三组卡
+   按行数比例分、行 min-h-0 真压缩间距），手机上不用上下滑动、
+   菜单也不遮内容。大屏封顶，免得卡片被拉得过高；极矮的横屏
+   保底 30rem，宁可滚动也不挤压。这些页内部有可伸缩的区域，
+   所以可以定高。 */
+.page-fit {
+  height: min(
+    calc(100dvh - 6.25rem - max(0.75rem, env(safe-area-inset-bottom))),
+    46rem
+  );
+  min-height: 30rem;
+}
+
+/* 总览 / 账户只设最小高度、不定高：卡片内容都是固定行高，没有
+   能让出高度的滑动区。高度够时各卡 flex 按比例撑满一屏；高度
+   不够时（iPhone 上壳层占掉顶部，留给页面的视口比整屏矮一截）
+   容器跟着内容长高、页面上下滑动，卡片只涨不缩。之前这里和
+   .page-fit 一样定高、卡片 min-h-0，账户四卡被压扁后内容从
+   上下溢出，标题直接叠到上一张卡的金额上（2026-12-26 截图）。
+   减的 6.5rem = pt-5 + 底部菜单本体 + 一点间隙；main 底部留
+   同样高的内边距，滑到底时最后一张卡不被菜单遮住。 */
+.page-fit-grow {
+  min-height: clamp(
+    30rem,
+    calc(100dvh - 6.5rem - max(0.75rem, env(safe-area-inset-bottom))),
+    46rem
+  );
+}
+
+/* 流水卡片内部滚动：细滚动条，不抢玻璃卡片的干净感。 */
+.record-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(33, 29, 22, 0.18) transparent;
+}
+.record-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.record-scroll::-webkit-scrollbar-thumb {
+  background: rgba(33, 29, 22, 0.16);
+  border-radius: 999px;
+}
+.record-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 记账流水列表区是尺寸容器，行高按它的实际高度五等分（减 4 条
+   分隔线）：列表区被一屏高度压矮时行跟着矮，仍正好完整显示 5 笔，
+   而不是把上面的汇总卡压扁裁掉金额。行高封顶 4.5rem（高屏不拉
+   长），保底 3rem（图标 2.75rem 还放得下）。 */
+.record-list {
+  container-type: size;
+}
+.record-row {
+  height: min(4.5rem, max(3rem, calc((100cqh - 4px) / 5)));
+}
+
+/* Phone tap targets: at least 32px tall. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+
+  /* Click feedback: every enabled button dips slightly while pressed,
+     so taps feel tactile across the whole page. */
+  button:not(:disabled) {
+    transition: transform 0.15s ease;
+  }
+  button:not(:disabled):active {
+    transform: scale(0.96);
+  }
+}
+
+/* Tab content eases in (fade + small rise) each time the bottom menu
+   switches栏目； the container is keyed by tab so React remounts it. */
+@keyframes tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.tab-enter {
+  animation: tab-in 0.32s ease-out both;
+}
+
+/* 记一笔底部弹窗：遮罩淡入淡出，玻璃面板从底部滑入滑出，节奏和
+   tab-enter 一致（约 0.32s 进、0.26s 出）。 */
+@keyframes sheet-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sheet-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes sheet-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+.sheet-backdrop {
+  animation: sheet-backdrop-in 0.32s ease-out both;
+}
+.sheet-backdrop-closing {
+  animation: sheet-backdrop-out 0.26s ease-in both;
+}
+.sheet-panel {
+  animation: sheet-in 0.34s cubic-bezier(0.32, 0.72, 0.24, 1) both;
+}
+.sheet-panel-closing {
+  animation: sheet-out 0.26s ease-in both;
+}
+
+/* 二级页面（分期明细）：从右侧整页滑入，返回时滑出，露出下面的总览。
+   背景和 body 一样的白底柔光，盖住总览时不透字；底部菜单 z-20 在它
+   上面，所以菜单一直可见、可点。 */
+@keyframes subpage-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes subpage-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.subpage {
+  background:
+    radial-gradient(620px 420px at 12% -4%, rgba(76, 179, 152, 0.17), transparent 62%),
+    radial-gradient(520px 400px at 94% 10%, rgba(232, 163, 61, 0.16), transparent 62%),
+    radial-gradient(560px 480px at 88% 96%, rgba(62, 124, 177, 0.13), transparent 62%),
+    radial-gradient(500px 420px at 4% 88%, rgba(224, 127, 104, 0.13), transparent 62%),
+    #ffffff;
+  box-shadow: -12px 0 32px rgba(43, 38, 32, 0.12);
+  animation: subpage-in 0.34s cubic-bezier(0.32, 0.72, 0.24, 1) both;
+}
+.subpage-closing {
+  animation: subpage-out 0.28s ease-in both;
+}
+
+/* 气泡框（收入统计选时间、记账选日期）：展开时以右上角小三角为
+   原点从一个小点弹性放大、过冲一点再回弹落定，像被吐出来；
+   收起时先微微一胀，再加速往三角点缩小吸回去并淡出，动画播完
+   才卸载（useBubble 控制）。日历气泡的原点由内联样式覆盖到它
+   自己的三角位置。 */
+@keyframes popover-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.12);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  75% {
+    transform: scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes popover-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.1);
+  }
+}
+.popover-in {
+  transform-origin: calc(100% - 16px) 0;
+  animation: popover-in 0.34s cubic-bezier(0.32, 0.72, 0.24, 1) both;
+}
+.popover-closing {
+  transform-origin: calc(100% - 16px) 0;
+  pointer-events: none;
+  animation: popover-out 0.26s cubic-bezier(0.5, 0, 0.75, 0.4) both;
+}
+
+/* 收入统计柱状图切换周/月/年：柱子从底部逐根长出来（key 带周期，
+   切换即重挂载重播），每根错开一点延迟。 */
+@keyframes bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+.bar-grow {
+  transform-origin: bottom;
+  animation: bar-grow 0.45s cubic-bezier(0.32, 0.72, 0.24, 1) both;
+}
+
+/* Reduced motion: no rolling numbers (handled in JS too), no entrance
+   or press animation, and transitions collapse to instant. */
+@media (prefers-reduced-motion: reduce) {
+  .tab-enter,
+  .sheet-backdrop,
+  .sheet-backdrop-closing,
+  .sheet-panel,
+  .sheet-panel-closing,
+  .subpage,
+  .subpage-closing,
+  .popover-in,
+  .popover-closing,
+  .bar-grow {
+    animation: none;
+  }
+  button:not(:disabled):active,
+  .card-press:active {
+    transform: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Widget surfaces: the host paints the widget's background and picks
+   light or dark, so unlike the (always-light) page the widget follows
+   the system scheme, with brighter accents that read on dark. Watch
+   widgets sit on black regardless of scheme, so they always get the
+   dark tokens. */
+@media (prefers-color-scheme: dark) {
+  html[data-hatch-view="widget"] {
+    color-scheme: dark;
+    --text: #f0ece3;
+    --dim: #a89f8e;
+    --border: rgba(240, 236, 227, 0.16);
+    --surface-alt: rgba(240, 236, 227, 0.16);
+    --accent: #4cb598;
+    --on-accent: #042f2e;
+    --accent-soft: rgba(76, 181, 152, 0.2);
+    --amber: #eda93f;
+    --clay: #e58a72;
+  }
+}
+
+html[data-hatch-view="widget"][data-hatch-size="watch"],
+html[data-hatch-view="widget"][data-hatch-size="watch_round"] {
+  color-scheme: dark;
+  --text: #f0ece3;
+  --dim: #a89f8e;
+  --border: rgba(240, 236, 227, 0.16);
+  --surface-alt: rgba(240, 236, 227, 0.2);
+  --accent: #4cb598;
+  --on-accent: #042f2e;
+  --accent-soft: rgba(76, 181, 152, 0.2);
+  --amber: #eda93f;
+  --clay: #e58a72;
+}
