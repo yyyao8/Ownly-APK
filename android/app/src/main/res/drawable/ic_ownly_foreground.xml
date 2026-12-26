@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimal wallet outline -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#075B4E"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M23,39 L23,31 C23,25 27,21 33,21 L72,21 C78,21 82,25 82,31 L82,39 M23,39 C17,39 14,44 14,50 L14,76 C14,82 18,86 24,86 L82,86 C88,86 92,82 92,76 L92,51 C92,45 88,41 82,41 L24,41" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#075B4E"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M71,42 L71,57 C71,62 75,66 80,66 L92,66" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#075B4E"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:pathData="M82,53 L87,53" />
+    <path
+        android:fillColor="#38A98B"
+        android:pathData="M35,69 L35,60 C35,57 37,55 40,55 C43,55 45,57 45,60 L45,69 Z" />
+    <path
+        android:fillColor="#38A98B"
+        android:pathData="M49,69 L49,51 C49,48 51,46 54,46 C57,46 59,48 59,51 L59,69 Z" />
+    <path
+        android:fillColor="#38A98B"
+        android:pathData="M63,69 L63,42 C63,39 65,37 68,37 C71,37 73,39 73,42 L73,69 Z" />
+</vector>
