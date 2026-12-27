@@ -4,4 +4,5 @@
     <string name="title_activity_main">Ownly</string>
     <string name="package_name">com.young.ownly</string>
     <string name="custom_url_scheme">com.young.ownly</string>
+    <string name="widget_description">查看余额和本月收支，快速记一笔</string>
 </resources>

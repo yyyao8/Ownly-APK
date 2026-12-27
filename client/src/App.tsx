@@ -68,7 +68,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.0.6";
+const APP_VERSION = "1.0.7";
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
 function useBackDismiss(active: boolean, dismiss: () => void) {
@@ -8132,6 +8132,14 @@ export function App() {
     queryKey: ["finance-snapshot"],
     queryFn: () => api.getSnapshot({}),
   });
+
+  useEffect(() => {
+    let handle: PluginListenerHandle | null = null;
+    void CapacitorApp.addListener("appStateChange", ({ isActive }) => {
+      if (isActive) void queryClient.invalidateQueries({ queryKey: ["finance-snapshot"] });
+    }).then((listener) => { handle = listener; });
+    return () => { void handle?.remove(); };
+  }, [queryClient]);
 
   // The page reads the database live on open; this button just re-reads
   // it right away (e.g. after the sheet's periodic sync landed changes).
