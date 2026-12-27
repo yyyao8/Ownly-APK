@@ -34,14 +34,15 @@ jobs:
           OWNLY_KEYSTORE_FILE=ownly-release.p12
           OWNLY_KEYSTORE_PASSWORD=$OWNLY_KEYSTORE_PASSWORD
           EOF
-      - name: Build signed APK
-        if: ${{ env.OWNLY_KEYSTORE_B64 != '' && env.OWNLY_KEYSTORE_PASSWORD != '' }}
-        run: cd android && ./gradlew assembleRelease
-      - name: Build debug APK fallback
-        if: ${{ env.OWNLY_KEYSTORE_B64 == '' || env.OWNLY_KEYSTORE_PASSWORD == '' }}
-        run: cd android && ./gradlew assembleDebug
-      - name: Upload APK
+      - name: Build both release APKs
+        run: cd android && ./gradlew assembleOfficialRelease assembleBetaRelease
+      - name: Upload official APK
         uses: actions/upload-artifact@v4
         with:
           name: ownly-apk
-          path: android/app/build/outputs/apk/**/*.apk
+          path: android/app/build/outputs/apk/official/release/*.apk
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ownly-apk-test
+          path: android/app/build/outputs/apk/beta/release/*.apk

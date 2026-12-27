@@ -1,0 +1,6 @@
+{
+  "appId": "com.young.ownly.test",
+  "appName": "Ownly 测试版",
+  "webDir": "client/dist",
+  "server": { "androidScheme": "https" }
+}

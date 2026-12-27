@@ -16,6 +16,17 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    flavorDimensions "channel"
+    productFlavors {
+        official {
+            dimension "channel"
+        }
+        beta {
+            dimension "channel"
+            applicationIdSuffix ".test"
+            versionNameSuffix "-test"
+        }
+    }
     signingConfigs {
         ownlyRelease {
             storeFile file(project.findProperty('OWNLY_KEYSTORE_FILE') ?: 'ownly-release.p12')

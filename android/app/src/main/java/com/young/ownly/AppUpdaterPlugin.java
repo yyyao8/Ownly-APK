@@ -25,6 +25,13 @@ public class AppUpdaterPlugin extends Plugin {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @PluginMethod
+    public void getChannel(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("channel", getContext().getPackageName().endsWith(".test") ? "test" : "official");
+        call.resolve(result);
+    }
+
+    @PluginMethod
     public void downloadApk(PluginCall call) {
         String url = call.getString("url");
         if (url == null || url.trim().isEmpty()) {

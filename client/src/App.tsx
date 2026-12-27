@@ -58,6 +58,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { api, type ApiResponse } from "./api";
 
 type AppUpdaterPlugin = {
+  getChannel(): Promise<{ channel: "official" | "test" }>;
   downloadApk(options: { url: string }): Promise<{ bytes: number }>;
   installApk(): Promise<void>;
   addListener(eventName: "downloadProgress", listener: (event: { received: number; total: number; percent: number }) => void): Promise<PluginListenerHandle>;
@@ -1875,12 +1876,65 @@ function MineInfoPage({
   closing: boolean;
   onBack: () => void;
 }) {
+  const [channel, setChannel] = useState<"official" | "test" | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [latestRelease, setLatestRelease] = useState<{ version: string; url: string } | null>(null);
   const [updateMessage, setUpdateMessage] = useState("");
   const [updateDownloading, setUpdateDownloading] = useState(false);
   const [updateInstalling, setUpdateInstalling] = useState(false);
   const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    void appUpdater.getChannel().then(({ channel: detected }) => {
+      if (active) setChannel(detected);
+    }).catch(() => {
+      if (active) setChannel("official");
+    });
+    return () => { active = false; };
+  }, []);
+  const checkRelease = async (target: "official" | "test") => {
+    if (updateChecking) return;
+    setUpdateChecking(true);
+    setLatestRelease(null);
+    setUpdateMessage("");
+    try {
+      const endpoint = target === "test"
+        ? "https://api.github.com/repos/yyyao8/Ownly-APK/releases"
+        : "https://api.github.com/repos/yyyao8/Ownly-APK/releases/latest";
+      const response = await fetch(endpoint, {
+        headers: { Accept: "application/vnd.github+json" },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw new Error("release request failed");
+      const payload = await response.json() as {
+        tag_name?: string;
+        prerelease?: boolean;
+        assets?: Array<{ name?: string; browser_download_url?: string }>;
+      } | Array<{
+        tag_name?: string;
+        prerelease?: boolean;
+        assets?: Array<{ name?: string; browser_download_url?: string }>;
+      }>;
+      const release = target === "test"
+        ? (Array.isArray(payload) ? payload.find((item) => item.prerelease && /-test/i.test(item.tag_name ?? "")) : undefined)
+        : (Array.isArray(payload) ? undefined : payload);
+      if (!release) throw new Error("test release not found");
+      const tag = release.tag_name?.trim();
+      if (!tag) throw new Error("missing release tag");
+      const version = tag.replace(/^v/i, "");
+      if (target === channel && version === `${APP_VERSION}${channel === "test" ? "-test" : ""}`) {
+        setUpdateMessage("已是最新版本");
+      } else {
+        const apk = release.assets?.find((asset) => asset.name?.toLowerCase().endsWith(".apk") && asset.browser_download_url);
+        if (!apk?.browser_download_url) throw new Error("release has no APK");
+        setLatestRelease({ version, url: apk.browser_download_url });
+      }
+    } catch {
+      setUpdateMessage("检查失败，请检查网络");
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
   const config = {
     profile: { title: "个人与设置", Icon: CircleUserRound, iconClassName: "text-[#3e7cb1]" },
     categories: { title: "分类管理", Icon: Tags, iconClassName: "text-[var(--amber)]" },
@@ -1987,42 +2041,22 @@ function MineInfoPage({
             <button
               type="button"
               disabled={updateChecking}
-              onClick={async () => {
-                if (updateChecking) return;
-                setUpdateChecking(true);
-                setLatestRelease(null);
-                setUpdateMessage("");
-                try {
-                  const response = await fetch("https://api.github.com/repos/yyyao8/Ownly-APK/releases/latest", {
-                    headers: { Accept: "application/vnd.github+json" },
-                    signal: AbortSignal.timeout(15000),
-                  });
-                  if (!response.ok) throw new Error("release request failed");
-                  const release = await response.json() as {
-                    tag_name?: string;
-                    assets?: Array<{ name?: string; browser_download_url?: string }>;
-                  };
-                  const tag = release.tag_name?.trim();
-                  if (!tag) throw new Error("missing release tag");
-                  const version = tag.replace(/^v/i, "");
-                  if (version === APP_VERSION) {
-                    setUpdateMessage("已是最新版本");
-                  } else {
-                    const apk = release.assets?.find((asset) => asset.name?.toLowerCase().endsWith(".apk") && asset.browser_download_url);
-                    if (!apk?.browser_download_url) throw new Error("release has no APK");
-                    setLatestRelease({ version, url: apk.browser_download_url });
-                  }
-                } catch {
-                  setUpdateMessage("检查失败，请检查网络");
-                } finally {
-                  setUpdateChecking(false);
-                }
-              }}
+              onClick={() => void checkRelease(channel ?? "official")}
               className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--surface-alt)] px-4 py-3 text-sm font-semibold text-[var(--accent)] transition disabled:opacity-60"
             >
               <RefreshCw size={16} className={updateChecking ? "animate-spin" : ""} aria-hidden />
               {updateChecking ? "检查中…" : "检查更新"}
             </button>
+            {channel === "official" ? (
+              <button
+                type="button"
+                disabled={updateChecking}
+                onClick={() => void checkRelease("test")}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--surface-alt)] px-4 py-3 text-sm font-semibold text-[var(--accent)] transition disabled:opacity-60"
+              >
+                下载测试版
+              </button>
+            ) : null}
             {updateMessage ? <p role="status" className="mt-3 text-sm text-[var(--dim)]">{updateMessage}</p> : null}
             {latestRelease ? (
               <div role="status" className="mt-3 rounded-2xl bg-[var(--surface-alt)] p-4">
