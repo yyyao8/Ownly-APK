@@ -24,6 +24,6 @@ assert.equal(refreshPair([]),undefined);
 assert.equal(refreshPair([pair, future]),undefined);
 assert.equal(refreshPair([pair, future, normal, {tag_name:"v1.1.1-test",prerelease:true}]),undefined);
 assert.equal(refreshPair([normal,pair,future]),undefined);
-assert.deepEqual(bundledPair.packages.map(p=>p.version),["1.1.1-cloud.1-test","1.1.0-test"]);
-assert.equal(bundledPair.code,14);
+assert.deepEqual(bundledPair.packages.map(p=>p.version),["1.1.2-cloud.1-test","1.1.0-test"]);
+assert.equal(bundledPair.code,15);
 console.log("channel separation, paired refresh, invalid assets and legacy selection passed");

@@ -16,13 +16,13 @@ function reply(status: number, data: object) {
 }
 const deny = (status: number) => reply(status, { error: "probe_unavailable" });
 
-async function rpc(origin: typeof A | typeof B, key: string, name: "route" | "probe", body: object) {
+async function rpc(origin: typeof A | typeof B, key: string, name: "v3_route" | "v3_bind" | "v2_probe", body: object) {
   if (!key) throw new Error("configuration");
   const auth: Record<string,string> = { apikey: key, "Content-Type": "application/json" };
   // Legacy service JWTs are supported on A only.
   if (origin === A && key.startsWith("eyJ")) auth.Authorization = "Bearer " + key;
   else if (!key.startsWith("sb_secret_")) throw new Error("configuration");
-  const result = await fetch(origin + "/rest/v1/rpc/ownly_ab_v2_" + name, {
+  const result = await fetch(origin + "/rest/v1/rpc/ownly_ab_" + name, {
     method: "POST", headers: auth, body: JSON.stringify(body),
     redirect: "error", signal: AbortSignal.timeout(5000),
   });
@@ -60,14 +60,21 @@ Deno.serve(async (req: Request) => {
 
     const keyA = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default
       || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    const route = await rpc(A, keyA, "route", { p_owner: user.id });
+    const route = await rpc(A, keyA, "v3_route", { p_owner: user.id });
     if (route?.owner_id !== user.id || typeof route.ledger_id !== "string" ||
         !uuid.test(route.ledger_id) || !["A","B"].includes(route.site)) return deny(403);
     const onB = route.site === "B";
     const key = onB ? Deno.env.get("OWNLY_AB_B_KEY") : keyA;
     if (!key || (onB && key === keyA)) return deny(503);
+    if (route.auto_b === true) {
+      if (!onB) return deny(403);
+      // Retry the exact A reservation if B failed or its response was lost.
+      const bound = await rpc(B, key, "v3_bind", { p_owner: user.id, p_ledger: route.ledger_id });
+      if (bound?.owner_id !== user.id || bound?.ledger_id !== route.ledger_id || bound?.site !== "B")
+        return deny(403);
+    }
     const run = input.action === "verify" ? crypto.randomUUID() : null;
-    const row = await rpc(onB ? B : A, key, "probe", {
+    const row = await rpc(onB ? B : A, key, "v2_probe", {
       p_owner: user.id, p_ledger: route.ledger_id, p_run: run,
     });
     if (row?.site !== route.site || row?.ledger_id !== route.ledger_id ||
