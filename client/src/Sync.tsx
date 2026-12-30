@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { api, createApi, serialize } from "./api";
-import { SyncError } from "./auth";
+import { SyncError,restore } from "./auth";
 import { storeFor, remote, push, pull, summary, original, type Session, type Store, type State, type Remote } from "./book";
 import { Login } from "./Login";
 import type { DbData } from "./localData";
@@ -9,10 +9,37 @@ import type { DbData } from "./localData";
 type Scope={api:typeof api;account?:{session:Session;store:Store};switchTo:(s?:Session)=>void};
 const context=createContext<Scope>({api,switchTo:()=>{}});
 export const useBook=()=>useContext(context);
+// A single rotation per WebView, including React StrictMode remounts.
+let restoring:ReturnType<typeof restore>|undefined;
 export function Books({children}:{children:ReactNode}){
-  const [scope,set]=useState<{session?:Session;epoch:number}>({epoch:0});
+  const [scope,set]=useState<{session?:Session;epoch:number;mode:"start"|"choose"|"book"}>({epoch:0,mode:"start"});
+  const [warning,warn]=useState("");
+  useEffect(()=>{
+    let live=true;
+    const choose=()=>set({mode:"choose",epoch:0});
+    void (restoring??=restore()).then(session=>{
+      if(!live)return;
+      restoring=undefined;
+      if(session)set({session,epoch:1,mode:"book"});else choose();
+    },()=>{
+      if(!live)return;
+      restoring=undefined;
+      warn("暂时无法恢复登录，请重新登录或仅本地使用。");
+      choose();
+    });
+    return ()=>{live=false};
+  },[]);
+  if(scope.mode==="start")return <p className="p-12 text-center text-sm">正在检查登录状态…</p>;
+  if(scope.mode==="choose")return <main className="mx-auto max-w-md px-5 pb-12 pt-[calc(3rem+env(safe-area-inset-top))] text-[var(--text)]">
+    <div className="text-lg font-semibold tracking-wide text-[var(--accent)]">Ownly</div>
+    <section className="glass mt-6 rounded-3xl p-5">
+      {warning&&<p role="status" className="mb-3 text-sm text-[var(--dim)]">{warning}</p>}
+      <Login enter={session=>{warn("");set({session,epoch:scope.epoch+1,mode:"book"})}}
+        local={()=>{warn("");set({epoch:scope.epoch+1,mode:"book"})}}/>
+    </section>
+  </main>;
   return <BooksInstance key={scope.epoch} session={scope.session}
-    change={session=>set({session,epoch:scope.epoch+1})}>{children}</BooksInstance>;
+    change={session=>set({session,epoch:scope.epoch+1,mode:session?"book":"choose"})}>{children}</BooksInstance>;
 }
 function BooksInstance({session,children,change}:{session?:Session;children:ReactNode;change:Scope["switchTo"]}){
   const [client]=useState(()=>new QueryClient());
@@ -109,7 +136,7 @@ function Account({session,store}:{session:Session;store:Store}){
     })}>核对本机备份 #{id}</button>)}
     <p role="status">{busy?"正在核对…":message}</p>
     <button className={secondary} disabled={busy} onClick={()=>{
-      void session.logout().catch(()=>{});switchTo();
-    }}>退出账号，返回原本地账本</button>
+      void run(async()=>{await session.logout();switchTo()});
+    }}>退出账号，返回登录页</button>
   </div>;
 }

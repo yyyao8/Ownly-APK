@@ -5,7 +5,7 @@ type Session = Awaited<ReturnType<typeof login>>;
 const primary = "w-full rounded-full bg-[var(--accent)] px-4 py-3 text-sm font-medium text-[var(--on-accent)] disabled:opacity-50";
 const field = "mt-1 w-full rounded-lg border border-[var(--border)] bg-white/70 px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]";
 
-export function Login({enter}:{enter:(session:Session)=>void}) {
+export function Login({enter,local}:{enter:(session:Session)=>void;local?:()=>void}) {
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [mode,setMode] = useState<"login"|"signup"|"verify">("login");
@@ -34,6 +34,7 @@ export function Login({enter}:{enter:(session:Session)=>void}) {
 
   return (
     <div className="space-y-3 text-sm">
+      {local&&<h1 className="text-2xl font-semibold">{mode==="login"?"登录":mode==="signup"?"注册":"邮箱验证"}</h1>}
       <p className="text-[var(--dim)]">登录后打开独立账号账本。原账本留在本机，桌面记账始终进入原账本。登录不会上传数据。</p>
           <form key={mode} autoComplete="off" className="space-y-4" onSubmit={event => {
             event.preventDefault();
@@ -66,7 +67,7 @@ export function Login({enter}:{enter:(session:Session)=>void}) {
                 setMessage("请查收验证邮件。若已有账号，请返回登录。");
                 return;
               }
-              const signingIn = login(email,password.value);
+              const signingIn = login(email,password.value,form.querySelector<HTMLInputElement>("#remember")?.checked);
               password.value = "";
               const session=await signingIn;
               form.reset();
@@ -96,6 +97,9 @@ export function Login({enter}:{enter:(session:Session)=>void}) {
                   minLength={mode==="signup"?8:undefined} placeholder={mode==="signup"?"至少 8 位":undefined}
                   autoComplete="off" required />
               </label>
+              {mode==="login"&&<label className="flex items-center gap-2 text-sm text-[var(--dim)]">
+                <input id="remember" type="checkbox" className="h-4 w-4 accent-[var(--accent)]" disabled={busy}/>记住登录
+              </label>}
               {mode==="signup" && <label className="block text-sm">确认密码
                 <input id="auth-repeat" className={field} type="password" disabled={busy}
                   minLength={8} autoComplete="off" required />
@@ -109,6 +113,7 @@ export function Login({enter}:{enter:(session:Session)=>void}) {
               {mode==="login"?"注册":"返回登录"}
             </button>
           </form>
+          {local&&<button type="button" disabled={busy} onClick={local} className="w-full rounded-full bg-[var(--accent-soft)] py-3 font-semibold text-[var(--accent)]">仅本地使用</button>}
           <p role="status">{busy?"正在连接…":message}</p>
     </div>
   );

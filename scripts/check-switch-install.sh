@@ -43,11 +43,11 @@ install() {
   test "$first" = "$installed"
   echo "$installed"
 }
-install normal.apk 14 1.1.0-test
 install prior.apk 15 1.1.2-cloud.1-test
+install normal.apk 16 1.1.1-test
 for round in 1 2; do
-  install Ownly-v1.1.1-test.apk 16 1.1.1-test
-  install Ownly-local-v1.1.0-test.apk 16 1.1.0-test
+  install Ownly-v1.1.2-test.apk 17 1.1.2-test
+  install Ownly-local-v1.1.1-test.apk 17 1.1.1-test
 done
-install Ownly-v1.1.1-test.apk 16 1.1.1-test
+install Ownly-v1.1.2-test.apk 17 1.1.2-test
 echo "Repeated same-code installs passed on Android 15"

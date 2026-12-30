@@ -1,3 +1,4 @@
+import { registerPlugin } from "@capacitor/core";
 // This module intentionally has no access to the local ledger or storage.
 // The only credential shipped with the client is the public project key.
 const originA = "https://xvbxbovzlifrzhuhnvqn.supabase.co";
@@ -6,6 +7,7 @@ const gateway = "/functions/v1/ownly-sync";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class SyncError extends Error {}
+class Expired extends SyncError {}
 
 async function send(path: string, method: "POST", token?: string, body?: object) {
   const headers: Record<string, string> = { apikey: publicKey };
@@ -22,8 +24,9 @@ async function send(path: string, method: "POST", token?: string, body?: object)
     if (path === "/auth/v1/verify") throw new SyncError("验证码无效或已过期，请检查邮件或重新发送。");
     if (path === "/auth/v1/signup" || path === "/auth/v1/resend")
       throw new SyncError("暂时无法发送，请检查测试资格、邮箱和密码要求，稍后再试。");
+    if(path.endsWith("grant_type=refresh_token") && [400,401,403].includes(response.status)) throw new Expired("请重新登录。");
     if (!token) throw new SyncError("登录失败，请检查邮箱、密码及邮箱确认状态。");
-    if (response.status === 401) throw new SyncError("登录已过期，请重新登录。");
+    if (response.status === 401) throw new Expired("登录已过期，请重新登录。");
     if (response.status === 403) throw new SyncError("账本权限或归属已变化，请退出并核对。");
     if (response.status === 404) throw new SyncError("同步服务尚未部署。");
     if (response.status >= 500) throw new SyncError("服务暂不可用，请核对网关配置和数据库权限。");
@@ -36,28 +39,91 @@ async function logout(token: string) {
   await send("/auth/v1/logout?scope=local", "POST", token);
 }
 
-export async function login(email: string, password: string) {
-  const response = await send("/auth/v1/token?grant_type=password", "POST", undefined, { email, password });
-  const { access_token: token, user } = await response.json();
-  if (typeof token !== "string" || !token || !uuid.test(user?.id)) throw new SyncError("登录响应无效。");
-  try {
-    const route = await (await send(gateway, "POST", token, { action: "route" })).json();
-    if (route.owner!==user.id || !uuid.test(route.ledger) || !["A","B"].includes(route.site))
+const vault=registerPlugin<{
+  save(input:{value:string}):Promise<void>;
+  load():Promise<{value?:string}>;
+  clear():Promise<void>;
+}>("SessionVault");
+
+export async function forget(){
+  await vault.clear();
+}
+type Grant={access_token:string;refresh_token:string;user:{id:string;email:string;email_confirmed_at:string}};
+async function grant(body:object,mode:"password"|"refresh_token"){
+  const res=await send("/auth/v1/token?grant_type="+mode,"POST",undefined,body);
+  const data=await res.json() as Grant;
+  if (!data?.access_token || !data.user?.email_confirmed_at || !data.user.email || !uuid.test(data.user.id))
+    throw new SyncError("登录响应无效。");
+  return data;
+}
+
+async function openSession(initial:Grant,remember:boolean,expected?:string){
+  const {id:owner,email}=initial.user;
+  let current=initial,closed=false;
+  async function persist(next:Grant){
+    if(!remember)return;
+    if(!next.refresh_token)throw new SyncError("无法保存本次登录。");
+    await vault.save({value:JSON.stringify({owner,refresh:next.refresh_token})});
+  }
+  try{
+    if(expected && expected!==owner)throw new SyncError("请重新登录。");
+    await persist(initial);
+    const route=await (await send(gateway,"POST",current.access_token,{action:"route"})).json();
+    if(route?.owner!==owner || !uuid.test(route.ledger) || !["A","B"].includes(route.site))
       throw new SyncError("账本归属异常。");
-    let closed=false;
+    let rotating:Promise<void>|undefined;
+    async function rotate(){
+      const next=await grant({refresh_token:current.refresh_token},"refresh_token");
+      if(closed || next.user.id!==owner)throw new SyncError("请重新登录。");
+      await persist(next);
+      current=next;
+    }
     return {
-      email, owner: String(user.id), ledger: String(route.ledger), site:String(route.site),
-      logout: () => {closed=true;return logout(token)},
-      request: async (body: object) => {
-        if (closed) throw new SyncError("请重新登录。");
-        const data=await (await send(gateway,"POST",token,{...body,ledger:route.ledger})).json();
-        if (closed || data?.owner!==user.id || data.ledger!==route.ledger || data.site!==route.site)
+      email,owner,ledger:String(route.ledger),site:String(route.site),
+      logout:async()=>{
+        closed=true;
+        await rotating?.catch(()=>{});
+        await forget();
+        void logout(current.access_token).catch(()=>{});
+      },
+      request:async(body:object)=>{
+        if(closed)throw new SyncError("请重新登录。");
+        const call=()=>send(gateway,"POST",current.access_token,{...body,ledger:route.ledger});
+        let res:Response;
+        try{res=await call()}
+        catch(e){
+          if(!(e instanceof Expired)||closed)throw e;
+          await (rotating??=rotate().finally(()=>{rotating=undefined}));
+          if(closed)throw new SyncError("请重新登录。");
+          res=await call();
+        }
+        const data=await res.json();
+        if(closed || data?.owner!==owner || data.ledger!==route.ledger || data.site!==route.site)
           throw new SyncError("账号或账本已变化，同步停止。");
         return data;
       },
     };
-  } catch (error) {
-    await logout(token).catch(() => {});
+  }catch(error){
+    void logout(initial.access_token).catch(()=>{});
+    if(remember)await forget();
+    throw error;
+  }
+}
+
+export async function login(email:string,password:string,remember=false){
+  await forget();
+  return openSession(await grant({email,password},"password"),remember);
+}
+export async function restore(){
+  const {value}=await vault.load();
+  if(!value)return;
+  const saved=JSON.parse(value);
+  if(!uuid.test(saved?.owner)||typeof saved.refresh!=="string"){await forget();return}
+  try{
+    const data=await grant({refresh_token:saved.refresh},"refresh_token");
+    return await openSession(data,true,saved.owner);
+  }catch(error){
+    if(error instanceof Expired)await forget();
     throw error;
   }
 }

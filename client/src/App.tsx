@@ -73,7 +73,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.1";
+const APP_VERSION = "1.1.2";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -7928,7 +7928,7 @@ function BottomNav({
 }
 
 export function App() {
-  const {api,account} = useBook();
+  const {api,account,switchTo} = useBook();
   const queryClient = useQueryClient();
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>(account?"mine":"overview");
@@ -8674,7 +8674,7 @@ export function App() {
                     />
                   </MineGroupCard>
                   <p className="shrink-0 px-2 text-center text-[11px] leading-snug text-[var(--dim)]">
-                    {account?"账号账本 · 手动同步 · 桌面仍使用原本地账本":"原本地账本 · 可在数据管理登录或注册"}
+                    {account?"账号账本 · 手动同步 · 桌面仍使用原本地账本":<>原本地账本 · <button className="text-sm font-medium text-[var(--accent)]" onClick={()=>switchTo()}>登录或注册</button></>}
                   </p>
                 </div>
               ) : null}
