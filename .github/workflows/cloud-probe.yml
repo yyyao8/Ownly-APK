@@ -3,7 +3,7 @@ on:
   push:
     branches: [cloud-sync]
 permissions:
-  contents: read
+  contents: write
 jobs:
   apk:
     if: github.ref == 'refs/heads/cloud-sync'
@@ -24,43 +24,78 @@ jobs:
           java-version: 21
       - run: bun install --frozen-lockfile
       - run: bun run typecheck && bun run test:local-data && bun scripts/release-retry.ts
-      - run: bun scripts/package-channels.ts && OWNLY_PROBE=A2 bun run android:sync
+      - run: bun scripts/package-channels.ts && OWNLY_PROBE=AB bun run android:sync
       - name: Check isolated PostgreSQL policies and login UI
         run: |
           mkdir -p "$RUNNER_TEMP/probe"
           cp scripts/probe/*.mjs "$RUNNER_TEMP/probe/"
           npm install --ignore-scripts --prefix "$RUNNER_TEMP/probe" jsdom@31.3.0 @electric-sql/pglite@0.6.4
           node "$RUNNER_TEMP/probe/rls.mjs"
+          node "$RUNNER_TEMP/probe/ab.mjs"
           node --experimental-vm-modules "$RUNNER_TEMP/probe/ui.mjs"
       - run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
-      - name: Sign only the test package
+      - name: Prepare legacy entry and local build
+        run: |
+          OWNLY_PROBE=BRIDGE bun run build
+          mv client/dist "$RUNNER_TEMP/bridge"
+          bun run build
+          mv client/dist "$RUNNER_TEMP/local"
+      - name: Sign and verify beta APKs
         env:
           KEYSTORE: ${{ secrets.OWNLY_KEYSTORE_B64 }}
           ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD: ${{ secrets.OWNLY_KEYSTORE_PASSWORD }}
-        working-directory: android
-        run: |
-          set -eu
-          test -n "$KEYSTORE" && test -n "$ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD" || exit 1
-          trap 'rm -f app/ownly-release.p12' EXIT
-          umask 077
-          printf %s "$KEYSTORE" | base64 -d > app/ownly-release.p12
-          unset KEYSTORE
-          ./gradlew --no-daemon -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleBetaRelease
-      - name: Verify signed package
         run: |
           set -euo pipefail
-          apk="Ownly-cloud-v1.1.0-cloud.1-test.apk"
-          cp android/app/build/outputs/apk/beta/release/*.apk "$apk"
+          trap 'rm -f android/app/ownly-release.p12' EXIT
+          umask 077
+          printf %s "$KEYSTORE" | base64 -d > android/app/ownly-release.p12
+          unset KEYSTORE
           bt="$ANDROID_HOME/build-tools/35.0.0"
-          "$bt/aapt" dump badging "$apk" > badging
-          grep -F "package: name='com.young.ownly.test' versionCode='14' versionName='1.1.0-cloud.1-test'" badging
-          "$bt/apksigner" verify --print-certs "$apk" | tee cert
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 78b2b59d32b097b64ca7ef27d60ae2d7e405653f579f60d668ae40188888c360' cert
-          sha256sum "$apk"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Ownly-cloud-v1.1.0-cloud.1-test
-          path: Ownly-cloud-v1.1.0-cloud.1-test.apk
-          if-no-files-found: error
-          retention-days: 30
+          build() {
+            local variant="$1" version="$2" kind="$3" label="$4"
+            local apk="Ownly-$kind-v$version-test.apk"
+            if [[ "$variant" != cloud ]]; then
+              rm -rf android/app/src/main/assets/public
+              cp -R "$RUNNER_TEMP/$variant" android/app/src/main/assets/public
+            fi
+            git show HEAD:android/app/src/beta/res/values/strings.xml | sed "s|Ownly 云端实验 A/B|$label|g" > android/app/src/beta/res/values/strings.xml
+            (cd android && ./gradlew -POWNLY_KEYSTORE_FILE=ownly-release.p12 -PprobeVersion="$version" assembleBetaRelease)
+            cp android/app/build/outputs/apk/beta/release/*.apk "$apk"
+            "$bt/aapt" dump badging "$apk" > badging
+            grep -F "package: name='com.young.ownly.test' versionCode='14' versionName='$version-test'" badging
+            "$bt/apksigner" verify --print-certs "$apk" | tee cert
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 78b2b59d32b097b64ca7ef27d60ae2d7e405653f579f60d668ae40188888c360' cert
+            unzip -p "$apk" 'assets/public/assets/*.js' > "$RUNNER_TEMP/bundle"
+            grep -Fq 'lab-v1.1.1-prev1.1.0-r1-c14' "$RUNNER_TEMP/bundle"
+            if [[ "$variant" = cloud ]]; then
+              grep -Fq '/functions/v1/ownly-ab' "$RUNNER_TEMP/bundle"
+            elif grep -Eq 'supabase.co|/functions/v1/ownly-ab' "$RUNNER_TEMP/bundle"; then exit 1; fi
+            sha256sum "$apk"
+          }
+          build cloud 1.1.1-cloud.1 cloud 'Ownly 云端实验 A/B'
+          build bridge 1.1.0-cloud.2 cloud 'Ownly 云端升级入口'
+          build local 1.1.0 local 'Ownly 测试版'
+      - name: Verify repeated installs on Android 15
+        timeout-minutes: 12
+        run: |
+          base="https://github.com/yyyao8/Ownly-APK/releases/download"
+          curl -fLsS --retry 3 "$base/v1.1.0-test/Ownly-v1.1.0-test.apk" -o normal.apk
+          curl -fLsS --retry 3 "$base/switch-v1.1.0-prev1.0.10-r1-c14/Ownly-local-v1.0.10-test.apk" -o Ownly-local-v1.0.10-test.apk
+          echo '610ee8098cdb543a05b8b5210066ec5475557a44548181b93bc7f83b78db3e52  normal.apk' | sha256sum -c -
+          echo 'e27fff4d1aff9a65ff28caf773d387884b0d6ccea2bd373f4607dfac1768add5  Ownly-local-v1.0.10-test.apk' | sha256sum -c -
+          bash scripts/probe/install.sh
+      - name: Publish isolated packages and legacy selector
+        if: contains(github.event.head_commit.message, '[AB1]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/branches/cloud-sync --jq .commit.sha)" = "$GITHUB_SHA"
+          lab=lab-v1.1.1-prev1.1.0-r1-c14
+          bridge=switch-v1.1.0-prev1.0.10-r2-c14
+          for tag in "$lab" "$bridge"; do
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
+          done
+          gh release create "$lab" Ownly-cloud-v1.1.1-cloud.1-test.apk Ownly-local-v1.1.0-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly · A/B 分库实验' --notes '云端实验包 v1.1.1-cloud.1-test 仅验证模拟数据，需要先部署 A/B 测试网关。本地回退包 v1.1.0-test 不含云登录。两者使用测试版包名和版本码 14，无需卸载。'
+          gh release create "$bridge" Ownly-cloud-v1.1.0-cloud.2-test.apk Ownly-local-v1.0.10-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly · 旧版切换入口兼容包' --notes "旧版检查更新可安装此过渡入口，再选择云端实验包或本地回退包。也可直接下载新组 https://github.com/$GITHUB_REPOSITORY/releases/tag/$lab 。旧组回退文件沿用原版。"

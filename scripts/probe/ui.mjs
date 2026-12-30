@@ -13,7 +13,8 @@ let accesses = 0;
 for (const key of ['indexedDB','localStorage','sessionStorage']) {
   Object.defineProperty(w, key, {get(){ accesses++; throw Error('storage accessed'); }});
 }
-const uid=randomUUID(), ledger=randomUUID(), other=randomUUID();
+const uid=randomUUID();
+let site="A";
 let calls=0, writes=0, sessions=0, invalid=0, row, mismatch=false, assigned=true;
 const token=randomUUID();
 w.fetch = async (url, options) => {
@@ -28,18 +29,15 @@ w.fetch = async (url, options) => {
   }
   if(options.headers.Authorization !== 'Bearer '+token) invalid++;
   if(u.pathname==='/auth/v1/logout') { sessions--; return new Response(null,{status:204}); }
-  if(u.pathname==='/rest/v1/ownly_probe_ledgers'){
-    return json(assigned?[{owner_id:uid,ledger_id:ledger,site:'A'}]:[]);
-  }
-  if(u.pathname!=='/rest/v1/ownly_probe_entries') invalid++;
-  if(options.method==='GET') return json(mismatch?[{...row,ledger_id:other}]:row?[row]:[]);
+  if(u.pathname!=="/functions/v1/ownly-ab" || u.search || options.method!=="POST") invalid++;
   const data=JSON.parse(options.body);
-  if (row ? options.method!=='PATCH'||u.searchParams.get('ledger_id')!=='eq.'+ledger :
-      options.method!=='POST'||data.ledger_id!==ledger) invalid++;
-  row = {...row,...data};
-  if(row.sample_cents!==1234 || Object.keys(row).sort().join()!=='ledger_id,run_id,sample_cents') invalid++;
+  if(Object.keys(data).join()!=="action") invalid++;
+  if(!assigned) return new Response(null,{status:403});
+  if(data.action==="route") return json({site});
+  if(data.action!=="verify") invalid++;
+  row = {site:mismatch?"B":site,run_id:randomUUID(),sample_cents:1234};
   writes++;
-  return new Response(null,{status:204});
+  return json(row);
 };
 const path='client/dist/assets/';
 const bundle=readFileSync(path+readdirSync(path).find(n=>/^index-.*js$/.test(n)),'utf8');
@@ -68,10 +66,17 @@ send.click(); await wait();
 assert.notEqual(first,row.run_id);
 assert.match(doc.body.textContent,/验证成功/);
 mismatch=true; send.click(); await wait();
-assert.match(doc.body.textContent,/不符/);assert.equal(writes,2);
+assert.match(doc.body.textContent,/不符/);assert.equal(writes,3);
+button('退出测试账号').click();await wait();
+assert.equal(sessions,0);
+site="B"; mismatch=false;await signIn();
+assert.match(doc.body.textContent,/分配到 B 库/);
+button('写入并读回').click();await wait();
+assert.match(doc.body.textContent,/B 库已写入/);
+assert.ok(doc.body.textContent.includes(row.run_id.slice(0,8)));
 button('退出测试账号').click();await wait();
 assert.equal(sessions,0);
 assert.equal(accesses,0);
 assert.equal(invalid,0);
 dom.window.close();
-console.log('Mock entry passed: zero local storage access, allowlist, login, insert, update, mismatch stop, logout');
+console.log('Mock entry passed: zero local storage access, A/B login and verification, mismatch stop, logout');

@@ -31,8 +31,8 @@ function Probe() {
 
   return (
     <main className="mx-auto max-w-md px-5 pb-12 pt-[calc(3rem+env(safe-area-inset-top))] text-[var(--text)]">
-      <p className="text-sm font-semibold tracking-wide text-[#216756]">Ownly · 云端实验 A2</p>
-      <h1 className="mt-3 text-2xl font-semibold">模拟账本验证</h1>
+      <p className="text-sm font-semibold tracking-wide text-[#216756]">Ownly · 云端实验 A/B</p>
+      <h1 className="mt-3 text-2xl font-semibold">自动分库验证</h1>
       <p className="mt-3 text-sm leading-relaxed text-[var(--dim)]">
         仅用专用测试账号。验证只操作一条 12.34 元的模拟记录，不读取或上传手机账本。
       </p>
@@ -49,7 +49,7 @@ function Probe() {
               session.current = await signingIn;
               form.reset();
               setActive(true);
-              setMessage("已登录，已确认本账号的 A 库测试账本。");
+              setMessage(`已通过 A 登录，已分配到 ${session.current.site} 库。`);
             });
           }}>
             <label className="block text-sm">测试邮箱
@@ -63,8 +63,9 @@ function Probe() {
         ) : (
           <>
             <button className={primary} disabled={busy} onClick={() => void run(async () => {
-              await session.current!.verify();
-              setMessage("验证成功，模拟支出 ¥12.34 已写入并读回，本次编号一致。");
+              const current = session.current!;
+              const id = await current.verify();
+              setMessage(`验证成功，${current.site} 库已写入并读回模拟支出 ¥12.34。编号前八位 ${id}`);
             })}>写入并读回模拟支出</button>
             <button className="w-full py-2 text-sm" disabled={busy} onClick={() => void run(async () => {
               const current = session.current!;

@@ -6,7 +6,7 @@ export type Release = {
   assets?: { name?: string; browser_download_url?: string; state?: string; size?: number }[];
 };
 const base = "https://github.com/yyyao8/Ownly-APK/releases/download/";
-const marker = /^switch-v(\d+\.\d+\.\d+)-prev(\d+\.\d+\.\d+)-r([1-9]\d*)-c([1-9]\d*)$/;
+const marker = /^lab-v(\d+\.\d+\.\d+)-prev(\d+\.\d+\.\d+)-r([1-9]\d*)-c([1-9]\d*)$/;
 
 export function normalTest(releases: Release[]) {
   return releases.find(r => r?.prerelease && !r.draft && /^v\d+\.\d+\.\d+-test$/.test(r.tag_name ?? ""));
@@ -39,8 +39,7 @@ export function refreshPair(releases: Release[], current = bundledPair) {
   // Only ordinary test releases can identify the preceding stable base.
   const ordinary = releases.filter(r => normalTest([r])).map(r => r.tag_name!.slice(1, -5))
     .sort((a,b) => b.localeCompare(a, "en", { numeric: true }));
-  const index = ordinary.indexOf(candidate.normal);
-  if (index !== 0 || ordinary[index + 1] !== candidate.previous) return;
+  if (ordinary[0] !== candidate.previous || candidate.normal.localeCompare(candidate.previous, "en", { numeric: true }) <= 0) return;
   if (!Array.isArray(release.assets)) return;
   if (!candidate.packages.every(pkg => release.assets!.some(a => a?.state === "uploaded" &&
     Number(a.size) > 0 && a.name === pkg.file && a.browser_download_url === pkg.url))) return;
