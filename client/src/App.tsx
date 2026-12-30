@@ -1,3 +1,6 @@
+import { ReleaseNotes } from "./ReleaseNotes";
+import { requestRelease } from "./releaseRequest";
+import { useMonthPlaceholder } from "./monthPlaceholder";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRightLeft,
@@ -55,7 +58,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
-import { api, type ApiResponse } from "./api";
+import { api, widget, type ApiResponse } from "./api";
 
 type AppUpdaterPlugin = {
   getChannel(): Promise<{ channel: "official" | "test" }>;
@@ -69,7 +72,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.0.7";
+const APP_VERSION = "1.0.8";
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
 function useBackDismiss(active: boolean, dismiss: () => void) {
@@ -979,6 +982,7 @@ function SalaryEditForm({
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const monthHint = useMonthPlaceholder();
   const [month, setMonth] = useState(initial?.month ?? "");
   const [baseText, setBaseText] = useState(initial ? String(initial.basePay) : "");
   const [bonusText, setBonusText] = useState(
@@ -1019,7 +1023,7 @@ function SalaryEditForm({
   return (
     <div>
       <div className="grid grid-cols-3 gap-3">
-        <FormField label="月份" value={month} onChange={setMonth} placeholder="2026-12" />
+        <FormField label="月份" value={month} onChange={setMonth} placeholder={monthHint} />
         <FormField label="基本工资" value={baseText} onChange={setBaseText} inputMode="decimal" />
         <FormField label="考核奖" value={bonusText} onChange={setBonusText} inputMode="decimal" placeholder="没发就空着" />
       </div>
@@ -1636,165 +1640,43 @@ function SalaryDetailPage({
   );
 }
 
-// 二级页面「小组件预览」: from 我的 entry card. Shows what the desktop
-// widget looks like in its two sizes (iOS-style rounded glass card),
-// fed with the same real figures the page shows — 净资产 from
-// overviewInfo, 本月收入/支出 from monthlyCashflowInfo, and the last
-// read time. The real desktop widget (Widget.tsx) renders this same
-// composition from the same snapshot.
-// Small = 净资产 + 本月支出； medium = 净资产 + 本月收支两列 + 双色占比条.
-function WidgetPreviewPage({
-  snapshot,
-  fetchedAt,
-  closing,
-  onBack,
-}: {
-  snapshot: Snapshot;
+function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
   fetchedAt: string | null;
   closing: boolean;
   onBack: () => void;
 }) {
-  const [size, setSize] = useState<"small" | "medium">("medium");
-  const ov = overviewInfo(snapshot);
-  const cashflow = monthlyCashflowInfo(snapshot);
-  const netColor =
-    ov.netAssets !== null && ov.netAssets < 0 ? "text-[var(--clay)]" : "text-[var(--accent)]";
-  const updatedLabel = fetchedAt ? `更新于 ${fmtSyncTime(fetchedAt)}` : "还没读取过数据";
+  const [transparent, setTransparent] = useState(false);
+  const [images, setImages] = useState<string[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    widget.preview({ transparent }).then(({ images }) => { if (live) setImages(images); })
+      .catch(() => { if (live) setImages([]); });
+    return () => { live = false; };
+  }, [fetchedAt, transparent]);
   return (
-    <SubPage
-      title="小组件预览"
-      Icon={LayoutGrid}
-      iconClassName="text-[#3e7cb1]"
-      closing={closing}
-      onBack={onBack}
-      backLabel="返回我的"
-    >
-      <section
-        aria-label="小组件预览"
-        className="glass rounded-[var(--radius)] p-5"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-[var(--dim)]">桌面小组件长这样</p>
-          <div
-            role="group"
-            aria-label="预览尺寸"
-            className="flex shrink-0 rounded-full bg-[var(--surface-alt)] p-1"
-          >
-            {(
-              [
-                { id: "small", label: "小尺寸" },
-                { id: "medium", label: "中尺寸" },
-              ] as const
-            ).map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                aria-label={`预览${label}小组件`}
-                aria-pressed={size === id}
-                onClick={() => setSize(id)}
-                className={
-                  size === id
-                    ? "rounded-full bg-white px-3.5 py-1 text-xs font-semibold text-[var(--text)] shadow-sm transition-all duration-300"
-                    : "rounded-full px-3.5 py-1 text-xs text-[var(--dim)] transition-all duration-300"
-                }
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+    <SubPage title="小组件预览" Icon={LayoutGrid} iconClassName="text-[#3e7cb1]"
+      closing={closing} onBack={onBack} backLabel="返回我的">
+      <section className="rounded-3xl bg-[#edf7fa] px-4 py-5 text-[#193447]">
+        <p className="text-sm">点击桌面卡片选择余额账户，点眼睛隐藏金额，点加号直接记账。本月收支统计全部账户。</p>
+        <div className="mt-4 flex justify-center gap-2">
+          {["纯白背景","完全透明"].map((name,i) => (
+            <button key={name} aria-pressed={transparent === !!i} onClick={() => setTransparent(!!i)}
+              className="rounded-full px-4 py-2 text-sm bg-white aria-pressed:bg-[#8de0da]">{name}</button>
+          ))}
         </div>
-
-        <div className="mt-5 flex justify-center">
-          {size === "small" ? (
-            <div
-              aria-label="小尺寸小组件预览"
-              className="glass flex aspect-square w-44 max-w-full flex-col justify-between rounded-[28px] p-4"
-            >
-              <div>
-                <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
-                  <Scale size={12} aria-hidden />
-                  净资产
-                </div>
-                <div
-                  className={`mt-1 whitespace-nowrap font-[family-name:var(--font-ledger)] text-[22px] font-semibold leading-tight ${netColor}`}
-                >
-                  {ov.netAssets !== null ? <AnimatedMoney value={ov.netAssets} /> : "—"}
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
-                  <TrendingDown size={12} aria-hidden />
-                  本月支出
-                </div>
-                <div className="mt-0.5 font-[family-name:var(--font-ledger)] text-lg font-semibold leading-tight text-[var(--clay)]">
-                  {cashflow.expense === 0 ? "¥0.00" : <AnimatedMoney value={cashflow.expense} />}
-                </div>
-                <div className="mt-2 text-[10px] text-[var(--dim)]">{updatedLabel}</div>
-              </div>
-            </div>
-          ) : (
-            <div
-              aria-label="中尺寸小组件预览"
-              className="glass flex aspect-[15/7] w-full max-w-[360px] flex-col justify-between rounded-[28px] p-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
-                    <Scale size={12} aria-hidden />
-                    净资产
-                  </div>
-                  <div
-                    className={`mt-0.5 whitespace-nowrap font-[family-name:var(--font-ledger)] text-2xl font-semibold leading-tight ${netColor}`}
-                  >
-                    {ov.netAssets !== null ? <AnimatedMoney value={ov.netAssets} /> : "—"}
-                  </div>
-                </div>
-                <div className="shrink-0 pt-0.5 text-[10px] text-[var(--dim)]">
-                  {updatedLabel}
-                </div>
-              </div>
-              <div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
-                      <TrendingUp size={12} aria-hidden />
-                      本月收入
-                    </div>
-                    <div className="mt-0.5 whitespace-nowrap font-[family-name:var(--font-ledger)] text-base font-semibold leading-tight text-[var(--accent)]">
-                      {cashflow.income === 0 ? "¥0.00" : <AnimatedMoney value={cashflow.income} />}
-                    </div>
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
-                      <TrendingDown size={12} aria-hidden />
-                      本月支出
-                    </div>
-                    <div className="mt-0.5 whitespace-nowrap font-[family-name:var(--font-ledger)] text-base font-semibold leading-tight text-[var(--clay)]">
-                      {cashflow.expense === 0 ? "¥0.00" : <AnimatedMoney value={cashflow.expense} />}
-                    </div>
-                  </div>
-                </div>
-                <div className="mt-2">
-                  <CashflowRatioBar income={cashflow.income} expense={cashflow.expense} />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        {!images ? "正在生成预览…" : !images.length ? "请在 Android 应用内查看预览" :
+          images.map((src, i) => (
+            <figure key={i} className="mt-5 text-center">
+              <img className="mx-auto" style={{ width: i === 0 ? "50%" : "100%" }}
+                src={src} alt="桌面组件实时预览" />
+              <figcaption className="mt-2 text-sm">{["小尺寸 2×2","中尺寸 4×2","大尺寸 4×4"][i]}</figcaption>
+            </figure>
+          ))}
       </section>
     </SubPage>
   );
 }
 
-// 我的页（2026-12-25 按草图骨架改版，12-26 压至一屏）：顶部「个人
-// 与设置」卡，下面三组分组列表（账户管理/分类管理/隐藏显示/小组件
-// 预览；数据管理；提醒设置/关于 Ownly），每行小图标 + 标题 + 一行
-// 说明 + 箭头，点进对应二级页。数据同步 / 备份与恢复 / 导入导出
-// 合并在「数据管理」一个入口里，点进去再分三部分。分类管理先是
-// 简单版（列出现有分类），备份与恢复 / 导入导出 / 提醒设置先是
-// 说明，功能之后再做，页面里如实写清。一屏定高（.page-fit）：
-// 个人卡和三组卡按行数比例分高度（flexBasis 0 + flexGrow），行
-// min-h-0 真压缩间距、字体不变，手机上完整显示不滑动、不重叠。
 type MineInfoPageId = "profile" | "categories" | "reminders" | "about";
 
 function MineEntryRow({
@@ -1877,6 +1759,9 @@ function MineInfoPage({
   onBack: () => void;
 }) {
   const [channel, setChannel] = useState<"official" | "test" | null>(null);
+  const updateBusy = useRef(false);
+  const currentVersion = channel === "test" ? "1.0.10-test" : APP_VERSION;
+  const [releaseBody, setReleaseBody] = useState("");
   const [updateChecking, setUpdateChecking] = useState(false);
   const [latestRelease, setLatestRelease] = useState<{ version: string; url: string } | null>(null);
   const [updateMessage, setUpdateMessage] = useState("");
@@ -1893,28 +1778,23 @@ function MineInfoPage({
     return () => { active = false; };
   }, []);
   const checkRelease = async (target: "official" | "test") => {
-    if (updateChecking) return;
+    if (updateBusy.current || !channel) return;
+    updateBusy.current = true;
     setUpdateChecking(true);
     setLatestRelease(null);
+    setReleaseBody("");
     setUpdateMessage("");
     try {
       const endpoint = target === "test"
         ? "https://api.github.com/repos/yyyao8/Ownly-APK/releases"
         : "https://api.github.com/repos/yyyao8/Ownly-APK/releases/latest";
-      const response = await fetch(endpoint, {
-        headers: { Accept: "application/vnd.github+json" },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!response.ok) throw new Error("release request failed");
-      const payload = await response.json() as {
+      type Release = {
         tag_name?: string;
         prerelease?: boolean;
+        body?: string | null;
         assets?: Array<{ name?: string; browser_download_url?: string }>;
-      } | Array<{
-        tag_name?: string;
-        prerelease?: boolean;
-        assets?: Array<{ name?: string; browser_download_url?: string }>;
-      }>;
+      };
+      const payload = await requestRelease(endpoint) as Release | Release[];
       const release = target === "test"
         ? (Array.isArray(payload) ? payload.find((item) => item.prerelease && /-test/i.test(item.tag_name ?? "")) : undefined)
         : (Array.isArray(payload) ? undefined : payload);
@@ -1922,16 +1802,18 @@ function MineInfoPage({
       const tag = release.tag_name?.trim();
       if (!tag) throw new Error("missing release tag");
       const version = tag.replace(/^v/i, "");
-      if (target === channel && version === `${APP_VERSION}${channel === "test" ? "-test" : ""}`) {
+      if (target === channel && version === currentVersion) {
         setUpdateMessage("已是最新版本");
       } else {
         const apk = release.assets?.find((asset) => asset.name?.toLowerCase().endsWith(".apk") && asset.browser_download_url);
         if (!apk?.browser_download_url) throw new Error("release has no APK");
         setLatestRelease({ version, url: apk.browser_download_url });
       }
+      if (target === "official" && typeof release.body === "string") setReleaseBody(release.body);
     } catch {
       setUpdateMessage("检查失败，请检查网络");
     } finally {
+      updateBusy.current = false;
       setUpdateChecking(false);
     }
   };
@@ -2036,11 +1918,11 @@ function MineInfoPage({
             </p>
             <div className="mt-4 flex items-center justify-between rounded-2xl bg-[var(--surface-alt)] px-4 py-3">
               <span className="text-sm text-[var(--dim)]">当前版本</span>
-              <span className="text-sm font-semibold text-[var(--text)]">v{APP_VERSION}</span>
+              <span className="text-sm font-semibold text-[var(--text)]">v{currentVersion}</span>
             </div>
             <button
               type="button"
-              disabled={updateChecking}
+              disabled={!channel || updateChecking || updateDownloading || updateInstalling}
               onClick={() => void checkRelease(channel ?? "official")}
               className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--surface-alt)] px-4 py-3 text-sm font-semibold text-[var(--accent)] transition disabled:opacity-60"
             >
@@ -2050,7 +1932,7 @@ function MineInfoPage({
             {channel === "official" ? (
               <button
                 type="button"
-                disabled={updateChecking}
+                disabled={!channel || updateChecking || updateDownloading || updateInstalling}
                 onClick={() => void checkRelease("test")}
                 className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--surface-alt)] px-4 py-3 text-sm font-semibold text-[var(--accent)] transition disabled:opacity-60"
               >
@@ -2058,31 +1940,37 @@ function MineInfoPage({
               </button>
             ) : null}
             {updateMessage ? <p role="status" className="mt-3 text-sm text-[var(--dim)]">{updateMessage}</p> : null}
+            {!latestRelease && <ReleaseNotes body={releaseBody} />}
             {latestRelease ? (
               <div role="status" className="mt-3 rounded-2xl bg-[var(--surface-alt)] p-4">
                 <p className="text-sm text-[var(--text)]">发现新版本 v{latestRelease.version}</p>
+                <ReleaseNotes body={releaseBody} />
                 <button
                   type="button"
                   disabled={updateDownloading || updateInstalling}
                   onClick={async () => {
-                    if (updateDownloading) return;
+                    if (updateBusy.current) return;
+                    updateBusy.current = true;
                     setUpdateDownloading(true);
                     setDownloadPercent(0);
                     setUpdateMessage("");
                     let listener: PluginListenerHandle | undefined;
+                    let listening = true;
                     try {
                       listener = await appUpdater.addListener("downloadProgress", (progress) => {
-                        setDownloadPercent(progress.percent >= 0 ? progress.percent : null);
+                        if (listening) setDownloadPercent(progress.percent >= 0 ? progress.percent : null);
                       });
                       await appUpdater.downloadApk({ url: latestRelease.url });
                     } catch {
                       setUpdateMessage("下载失败，请检查网络");
                       setUpdateDownloading(false);
                       setDownloadPercent(null);
-                      await listener?.remove();
+                      updateBusy.current = false;
                       return;
+                    } finally {
+                      listening = false;
+                      await listener?.remove().catch(() => {});
                     }
-                    await listener?.remove();
                     setDownloadPercent(100);
                     setUpdateMessage("下载完成，正在打开系统安装界面…");
                     setUpdateDownloading(false);
@@ -2092,6 +1980,7 @@ function MineInfoPage({
                     } catch {
                       setUpdateMessage("未授予安装权限或无法打开安装界面，请在系统设置中允许安装未知应用后重试");
                     } finally {
+                      updateBusy.current = false;
                       setUpdateInstalling(false);
                       setUpdateDownloading(false);
                     }
@@ -2631,6 +2520,7 @@ function SubscriptionEditForm({
   initial: SubscriptionItem | null;
   onClose: () => void;
 }) {
+  const monthHint = useMonthPlaceholder();
   const [name, setName] = useState(initial?.name ?? "");
   const [amountText, setAmountText] = useState(
     initial?.amountValue !== undefined ? String(initial.amountValue) : "",
@@ -2682,7 +2572,7 @@ function SubscriptionEditForm({
   return (
     <div className="mt-4 rounded-xl bg-[var(--surface-alt)] p-4">
       <div className="grid grid-cols-2 gap-3">
-        <FormField label="名称" value={name} onChange={setName} placeholder="比如 ChatGPT Go" />
+        <FormField label="名称" value={name} onChange={setName} placeholder="比如 VIP" />
         <FormField label="金额" value={amountText} onChange={setAmountText} inputMode="decimal" />
         <label className="block">
           <span className="text-xs text-[var(--dim)]">币种</span>
@@ -2711,7 +2601,7 @@ function SubscriptionEditForm({
             <option value="每年">每年</option>
           </select>
         </label>
-        <FormField label="订阅日期" value={startDate} onChange={setStartDate} placeholder="2026-11-27，可空" />
+        <FormField label="订阅日期" value={startDate} onChange={setStartDate} placeholder={monthHint + "，可空"} />
         <FormField label="付款方式" value={payment} onChange={setPayment} placeholder="可空" />
       </div>
       <div className="mt-3">
@@ -3427,7 +3317,7 @@ function AccountEditForm({
           value={balanceText}
           onChange={setBalanceText}
           inputMode="decimal"
-          placeholder="比如 126.46"
+          placeholder="比如 123.45"
         />
         <FormField label="起始日期" value={openingDate} onChange={setOpeningDate} type="date" />
       </div>
@@ -3994,7 +3884,7 @@ function CalibrateForm({
             setFormError(null);
           }}
           inputMode="decimal"
-          placeholder="比如 126.46"
+          placeholder="比如 123.45"
         />
       </div>
       {diff !== null && account ? (
@@ -4099,9 +3989,9 @@ function SavingsGoalForm({
   }, [edit.isPending, onBusyChange]);
   return (
     <div>
-      <FormField label="目标名字" value={name} onChange={setName} placeholder="比如 应急金、旅游金、买相机" />
+      <FormField label="目标名字" value={name} onChange={setName} placeholder="比如 应急金、旅游金" />
       <div className="mt-3 grid grid-cols-2 gap-3">
-        <FormField label="目标金额（元）" value={targetText} onChange={setTargetText} inputMode="decimal" placeholder="比如 8000" />
+        <FormField label="目标金额（元）" value={targetText} onChange={setTargetText} inputMode="decimal" placeholder="比如 5000" />
         <FormField label="每月存（元）" value={monthlyText} onChange={setMonthlyText} inputMode="decimal" placeholder="可空" />
       </div>
       <div className="mt-3">
@@ -4374,7 +4264,7 @@ function PlanForm({
           type="month"
         />
         {kind === "deposit" ? (
-          <FormField label="年利率（%）" value={rateText} onChange={setRateText} inputMode="decimal" placeholder="比如 1.3，可空" />
+          <FormField label="年利率（%）" value={rateText} onChange={setRateText} inputMode="decimal" placeholder="比如 0.9，可空" />
         ) : !plan ? (
           <FormField label="已还期数" value={paidText} onChange={setPaidText} inputMode="numeric" placeholder="已经还了几期" />
         ) : (
@@ -5755,7 +5645,7 @@ function RecordEditForm({
             value={amountText}
             onChange={setAmountText}
             inputMode="decimal"
-            placeholder="比如 35.5"
+            placeholder="比如 12.3"
           />
         </div>
         {type !== "转账" ? (
@@ -8773,7 +8663,6 @@ export function App() {
             ) : null}
             {subPage === "widget" ? (
               <WidgetPreviewPage
-                snapshot={snapshot}
                 fetchedAt={data?.fetchedAt ?? null}
                 closing={subClosing}
                 onBack={closeSubPage}

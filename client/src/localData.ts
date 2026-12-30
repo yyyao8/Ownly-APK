@@ -465,7 +465,7 @@ export function dbToSnapshot(data: DbData): SnapshotPayload {
 
 const DB_NAME = "ownly-local";
 const STORE = "tables";
-const TABLES = ["accounts", "asset_records", "installment_details", "deposits", "goals", "allocations", "salaries", "subscriptions", "records"];
+const TABLES = ["accounts", "asset_records", "installment_details", "deposits", "goals", "allocations", "salaries", "subscriptions", "records", "widget_receipts"];
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -494,7 +494,7 @@ export async function writeTables(data: DbData): Promise<void> {
   const db = await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
+      const tx = db.transaction(STORE, "readwrite", { durability: "strict" });
       for (const table of TABLES) tx.objectStore(STORE).put(data[table] ?? [], table);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -505,7 +505,7 @@ export async function writeTables(data: DbData): Promise<void> {
 
 export async function clearLocalData(): Promise<void> {
   const db = await openDb();
-  try { await new Promise<void>((resolve, reject) => { const tx = db.transaction(STORE, "readwrite"); tx.objectStore(STORE).clear(); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); }); } finally { db.close(); }
+  try { await new Promise<void>((resolve, reject) => { const tx = db.transaction(STORE, "readwrite", { durability: "strict" }); tx.objectStore(STORE).clear(); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); }); } finally { db.close(); }
 }
 
 

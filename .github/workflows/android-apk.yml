@@ -1,48 +1,81 @@
 name: Android APK
-
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
-
+permissions:
+  contents: read
+concurrency:
+  group: ownly-official-release
+  cancel-in-progress: false
 jobs:
   build:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    env:
-      OWNLY_KEYSTORE_B64: ${{ secrets.OWNLY_KEYSTORE_B64 }}
-      OWNLY_KEYSTORE_PASSWORD: ${{ secrets.OWNLY_KEYSTORE_PASSWORD }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: "1.5.0"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - name: Install Android SDK packages
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
       - run: bun install --frozen-lockfile
-      - run: bun run android:sync
-      - name: Configure release signing when secrets are present
-        if: ${{ env.OWNLY_KEYSTORE_B64 != '' && env.OWNLY_KEYSTORE_PASSWORD != '' }}
+      - name: Check old ledger compatibility and Release notes
         run: |
-          echo "$OWNLY_KEYSTORE_B64" | base64 --decode > android/app/ownly-release.p12
-          cat >> android/gradle.properties <<EOF
-          OWNLY_KEYSTORE_FILE=ownly-release.p12
-          OWNLY_KEYSTORE_PASSWORD=$OWNLY_KEYSTORE_PASSWORD
-          EOF
-      - name: Build both release APKs
-        run: cd android && ./gradlew assembleOfficialRelease assembleBetaRelease
-      - name: Upload official APK
-        uses: actions/upload-artifact@v4
+          git show da58aa79949c205407c793d359fb2675af2a4838:client/src/localData.ts > scripts/.legacy107.ts
+          bun scripts/upgrade-107.ts
+          bun scripts/release-notes.tsx
+      - name: Test update retries
+        run: |
+          bun scripts/release-retry.ts
+          javac -d "$RUNNER_TEMP" android/app/src/main/java/com/young/ownly/ApkDownload.java scripts/ApkDownloadTest.java
+          java -cp "$RUNNER_TEMP" com.young.ownly.ApkDownloadTest
+      - run: bun run typecheck && bun run test:local-data && bun run android:sync
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Sign official APK
+        env:
+          KEYSTORE: ${{ secrets.OWNLY_KEYSTORE_B64 }}
+          ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD: ${{ secrets.OWNLY_KEYSTORE_PASSWORD }}
+        working-directory: android
+        run: |
+          set -eu
+          test -n "$KEYSTORE" && test -n "$ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD" || exit 1
+          trap 'rm -f app/ownly-release.p12' EXIT
+          umask 077
+          printf %s "$KEYSTORE" | base64 -d > app/ownly-release.p12
+          unset KEYSTORE
+          ./gradlew --no-daemon -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleOfficialRelease
+      - name: Verify identity and upgrade certificate
+        run: |
+          set -euo pipefail
+          apk=Ownly-v1.0.8.apk
+          cp android/app/build/outputs/apk/official/release/*.apk "$apk"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/aapt" dump badging "$apk" > badging
+          grep "^package: name='com.young.ownly' versionCode='9' versionName='1.0.8'" badging
+          "$bt/apksigner" verify --print-certs "$apk" | tee cert
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 78b2b59d32b097b64ca7ef27d60ae2d7e405653f579f60d668ae40188888c360' cert
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
         with:
           name: ownly-apk
-          path: android/app/build/outputs/apk/official/release/*.apk
-      - name: Upload test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ownly-apk-test
-          path: android/app/build/outputs/apk/beta/release/*.apk
+          path: Ownly-v1.0.8.apk
+      - name: Publish stable v1.0.8 once
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v1.0.8]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/branches/main --jq .commit.sha)" = "$GITHUB_SHA"
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = "v1.0.7"
+          test -s releases/v1.0.8.txt
+          if gh release view v1.0.8 >/dev/null 2>&1; then exit 1; fi
+          gh release create v1.0.8 Ownly-v1.0.8.apk --target "$GITHUB_SHA" --latest --title 'Ownly v1.0.8' --notes-file releases/v1.0.8.txt
