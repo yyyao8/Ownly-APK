@@ -1,4 +1,4 @@
-name: Ownly cloud A1 and offline fallback
+name: Ownly cloud switch package
 on:
   push:
     branches: [cloud-sync]
@@ -8,22 +8,9 @@ jobs:
   apk:
     if: github.ref == 'refs/heads/cloud-sync'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Ownly-Cloud-A1
-            source: ${{ github.sha }}
-            code: 12
-            version: 1.0.10-cloud.1-test
-          - name: Ownly-Local-Rollback
-            source: bd7681f7c2faeb20560f4ba847cc91b5ad20de5f
-            code: 13
-            version: 1.0.10-test
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.source }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -37,28 +24,14 @@ jobs:
           java-version: 21
       - run: bun install --frozen-lockfile
       - run: bun run typecheck && bun run test:local-data && bun scripts/release-retry.ts
-      - name: Prepare only the private build workspace
-        run: |
-          set -eu
-          sed -i 's/versionCode 11$/versionCode ${{ matrix.code }}/' android/app/build.gradle
-          if [ "${{ matrix.code }}" = "12" ]; then
-            sed -i 's/versionName "1.0.10"/versionName "1.0.10-cloud.1"/' android/app/build.gradle
-            sed -i 's/Ownly 测试版/Ownly 云端实验 A1/g' android/app/src/beta/res/values/strings.xml
-            export OWNLY_PROBE=A1
-          fi
-          bun run android:sync
+      - run: bun scripts/package-channels.ts && OWNLY_PROBE=A2 bun run android:sync
       - name: Check isolated PostgreSQL policies and login UI
-        if: matrix.code == 12
         run: |
           mkdir -p "$RUNNER_TEMP/probe"
           cp scripts/probe/*.mjs "$RUNNER_TEMP/probe/"
           npm install --ignore-scripts --prefix "$RUNNER_TEMP/probe" jsdom@31.3.0 @electric-sql/pglite@0.6.4
           node "$RUNNER_TEMP/probe/rls.mjs"
           node --experimental-vm-modules "$RUNNER_TEMP/probe/ui.mjs"
-      - name: Check rollback excludes Supabase
-        if: matrix.code == 13
-        run: |
-          if grep -rq 'xvbxbovzlifrzhuhnvqn' client/dist; then exit 1; fi
       - run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
       - name: Sign only the test package
@@ -77,17 +50,17 @@ jobs:
       - name: Verify signed package
         run: |
           set -euo pipefail
-          apk="${{ matrix.name }}.apk"
+          apk="Ownly-cloud-v1.1.0-cloud.1-test.apk"
           cp android/app/build/outputs/apk/beta/release/*.apk "$apk"
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/aapt" dump badging "$apk" > badging
-          grep -F "package: name='com.young.ownly.test' versionCode='${{ matrix.code }}' versionName='${{ matrix.version }}'" badging
+          grep -F "package: name='com.young.ownly.test' versionCode='14' versionName='1.1.0-cloud.1-test'" badging
           "$bt/apksigner" verify --print-certs "$apk" | tee cert
           grep -Fx 'Signer #1 certificate SHA-256 digest: 78b2b59d32b097b64ca7ef27d60ae2d7e405653f579f60d668ae40188888c360' cert
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: ${{ matrix.name }}.apk
+          name: Ownly-cloud-v1.1.0-cloud.1-test
+          path: Ownly-cloud-v1.1.0-cloud.1-test.apk
           if-no-files-found: error
           retention-days: 30

@@ -31,7 +31,7 @@ function Probe() {
 
   return (
     <main className="mx-auto max-w-md px-5 pb-12 pt-[calc(3rem+env(safe-area-inset-top))] text-[var(--text)]">
-      <p className="text-sm font-semibold tracking-wide text-[#216756]">Ownly · 云端实验 A1</p>
+      <p className="text-sm font-semibold tracking-wide text-[#216756]">Ownly · 云端实验 A2</p>
       <h1 className="mt-3 text-2xl font-semibold">模拟账本验证</h1>
       <p className="mt-3 text-sm leading-relaxed text-[var(--dim)]">
         仅用专用测试账号。验证只操作一条 12.34 元的模拟记录，不读取或上传手机账本。

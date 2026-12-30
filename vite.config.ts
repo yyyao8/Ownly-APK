@@ -9,7 +9,7 @@ export default defineConfig({
       name: "ownly-probe-entry",
       transformIndexHtml: {
         order: "pre",
-        handler: html => process.env.OWNLY_PROBE === "A1"
+        handler: html => process.env.OWNLY_PROBE === "A2"
           ? html.replace("./src/main.tsx", "./src/probeEntry.tsx") : html,
       },
     },
