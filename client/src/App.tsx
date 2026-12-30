@@ -1,3 +1,4 @@
+import { useMonthPlaceholder } from "./monthPlaceholder";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRightLeft,
@@ -69,7 +70,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.0.8";
+const APP_VERSION = "1.0.9";
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
 function useBackDismiss(active: boolean, dismiss: () => void) {
@@ -979,6 +980,7 @@ function SalaryEditForm({
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const monthHint = useMonthPlaceholder();
   const [month, setMonth] = useState(initial?.month ?? "");
   const [baseText, setBaseText] = useState(initial ? String(initial.basePay) : "");
   const [bonusText, setBonusText] = useState(
@@ -1019,7 +1021,7 @@ function SalaryEditForm({
   return (
     <div>
       <div className="grid grid-cols-3 gap-3">
-        <FormField label="月份" value={month} onChange={setMonth} placeholder="2026-12" />
+        <FormField label="月份" value={month} onChange={setMonth} placeholder={monthHint} />
         <FormField label="基本工资" value={baseText} onChange={setBaseText} inputMode="decimal" />
         <FormField label="考核奖" value={bonusText} onChange={setBonusText} inputMode="decimal" placeholder="没发就空着" />
       </div>
@@ -2509,6 +2511,7 @@ function SubscriptionEditForm({
   initial: SubscriptionItem | null;
   onClose: () => void;
 }) {
+  const monthHint = useMonthPlaceholder();
   const [name, setName] = useState(initial?.name ?? "");
   const [amountText, setAmountText] = useState(
     initial?.amountValue !== undefined ? String(initial.amountValue) : "",
@@ -2560,7 +2563,7 @@ function SubscriptionEditForm({
   return (
     <div className="mt-4 rounded-xl bg-[var(--surface-alt)] p-4">
       <div className="grid grid-cols-2 gap-3">
-        <FormField label="名称" value={name} onChange={setName} placeholder="比如 ChatGPT Go" />
+        <FormField label="名称" value={name} onChange={setName} placeholder="比如 VIP" />
         <FormField label="金额" value={amountText} onChange={setAmountText} inputMode="decimal" />
         <label className="block">
           <span className="text-xs text-[var(--dim)]">币种</span>
@@ -2589,7 +2592,7 @@ function SubscriptionEditForm({
             <option value="每年">每年</option>
           </select>
         </label>
-        <FormField label="订阅日期" value={startDate} onChange={setStartDate} placeholder="2026-11-27，可空" />
+        <FormField label="订阅日期" value={startDate} onChange={setStartDate} placeholder={monthHint + "，可空"} />
         <FormField label="付款方式" value={payment} onChange={setPayment} placeholder="可空" />
       </div>
       <div className="mt-3">
@@ -3305,7 +3308,7 @@ function AccountEditForm({
           value={balanceText}
           onChange={setBalanceText}
           inputMode="decimal"
-          placeholder="比如 126.46"
+          placeholder="比如 123.45"
         />
         <FormField label="起始日期" value={openingDate} onChange={setOpeningDate} type="date" />
       </div>
@@ -3872,7 +3875,7 @@ function CalibrateForm({
             setFormError(null);
           }}
           inputMode="decimal"
-          placeholder="比如 126.46"
+          placeholder="比如 123.45"
         />
       </div>
       {diff !== null && account ? (
@@ -3977,9 +3980,9 @@ function SavingsGoalForm({
   }, [edit.isPending, onBusyChange]);
   return (
     <div>
-      <FormField label="目标名字" value={name} onChange={setName} placeholder="比如 应急金、旅游金、买相机" />
+      <FormField label="目标名字" value={name} onChange={setName} placeholder="比如 应急金、旅游金" />
       <div className="mt-3 grid grid-cols-2 gap-3">
-        <FormField label="目标金额（元）" value={targetText} onChange={setTargetText} inputMode="decimal" placeholder="比如 8000" />
+        <FormField label="目标金额（元）" value={targetText} onChange={setTargetText} inputMode="decimal" placeholder="比如 5000" />
         <FormField label="每月存（元）" value={monthlyText} onChange={setMonthlyText} inputMode="decimal" placeholder="可空" />
       </div>
       <div className="mt-3">
@@ -4252,7 +4255,7 @@ function PlanForm({
           type="month"
         />
         {kind === "deposit" ? (
-          <FormField label="年利率（%）" value={rateText} onChange={setRateText} inputMode="decimal" placeholder="比如 1.3，可空" />
+          <FormField label="年利率（%）" value={rateText} onChange={setRateText} inputMode="decimal" placeholder="比如 0.9，可空" />
         ) : !plan ? (
           <FormField label="已还期数" value={paidText} onChange={setPaidText} inputMode="numeric" placeholder="已经还了几期" />
         ) : (
@@ -5633,7 +5636,7 @@ function RecordEditForm({
             value={amountText}
             onChange={setAmountText}
             inputMode="decimal"
-            placeholder="比如 35.5"
+            placeholder="比如 12.3"
           />
         </div>
         {type !== "转账" ? (

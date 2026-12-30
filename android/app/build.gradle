@@ -22,8 +22,8 @@ android {
             dimension "channel"
         }
         beta {
-            versionCode 9
-            versionName "1.0.8"
+            versionCode 10
+            versionName "1.0.9"
             dimension "channel"
             applicationIdSuffix ".test"
             versionNameSuffix "-test"

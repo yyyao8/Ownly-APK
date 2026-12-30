@@ -60,3 +60,10 @@ assert.equal((await api.getSnapshot({})).snapshot.records?.length, 0);
 assert.equal(pending.length, 0);
 assert.equal(published.balance, 100);
 console.log("widget replay and concurrent edits passed");
+
+import { deviceMonth } from "../client/src/monthPlaceholder";
+assert.equal(deviceMonth(new Date(2028, 1, 29, 23, 59, 59)), "2028-02");
+assert.equal(deviceMonth(new Date(2028, 2, 1)), "2028-03");
+assert.equal(deviceMonth(new Date(2026, 11, 31, 23, 59, 59)), "2026-12");
+assert.equal(deviceMonth(new Date(2027, 0, 1)), "2027-01");
+console.log("device month rollover tests passed");
