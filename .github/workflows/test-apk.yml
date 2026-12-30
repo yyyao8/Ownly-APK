@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   beta:
-    if: github.ref == 'refs/heads/test'
+    if: github.ref == 'refs/heads/test' && !contains(github.event.head_commit.message, '[verify signed 14]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -81,6 +81,37 @@ jobs:
           name: ownly-switch
           path: Ownly-*.apk
           if-no-files-found: error
+  verify:
+    needs: beta
+    if: always() && github.ref == 'refs/heads/test' && (needs.beta.result == 'success' || (needs.beta.result == 'skipped' && contains(github.event.head_commit.message, '[verify signed 14]')))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/download-artifact@v4
+        with:
+          name: ownly-switch
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.beta.result == 'skipped' && '52727046872' || github.run_id }}
+      - name: Ensure retry uses the original signed bytes and unchanged app sources
+        if: needs.beta.result == 'skipped'
+        run: |
+          set -eu
+          git diff --exit-code c7b483fab2c339f176bf64d1dfc1e3e811bdd9bb HEAD -- client android package.json vite.config.ts bun.lock
+          sha256sum -c <<'HASHES'
+          610ee8098cdb543a05b8b5210066ec5475557a44548181b93bc7f83b78db3e52  Ownly-v1.1.0-test.apk
+          e27fff4d1aff9a65ff28caf773d387884b0d6ccea2bd373f4607dfac1768add5  Ownly-local-v1.0.10-test.apk
+          5aa642de18ff6260e89b7c06253ca73b61145196908b31916d6442c751121363  Ownly-cloud-v1.1.0-cloud.1-test.apk
+          HASHES
       - name: Verify repeated installs on a disposable Android 15 emulator
         timeout-minutes: 12
         run: |
