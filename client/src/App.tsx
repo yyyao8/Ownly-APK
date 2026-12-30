@@ -55,7 +55,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
-import { api, type ApiResponse } from "./api";
+import { api, widget, type ApiResponse } from "./api";
 
 type AppUpdaterPlugin = {
   getChannel(): Promise<{ channel: "official" | "test" }>;
@@ -69,7 +69,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.0.7";
+const APP_VERSION = "1.0.8";
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
 function useBackDismiss(active: boolean, dismiss: () => void) {
@@ -1636,165 +1636,43 @@ function SalaryDetailPage({
   );
 }
 
-// 二级页面「小组件预览」: from 我的 entry card. Shows what the desktop
-// widget looks like in its two sizes (iOS-style rounded glass card),
-// fed with the same real figures the page shows — 净资产 from
-// overviewInfo, 本月收入/支出 from monthlyCashflowInfo, and the last
-// read time. The real desktop widget (Widget.tsx) renders this same
-// composition from the same snapshot.
-// Small = 净资产 + 本月支出； medium = 净资产 + 本月收支两列 + 双色占比条.
-function WidgetPreviewPage({
-  snapshot,
-  fetchedAt,
-  closing,
-  onBack,
-}: {
-  snapshot: Snapshot;
+function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
   fetchedAt: string | null;
   closing: boolean;
   onBack: () => void;
 }) {
-  const [size, setSize] = useState<"small" | "medium">("medium");
-  const ov = overviewInfo(snapshot);
-  const cashflow = monthlyCashflowInfo(snapshot);
-  const netColor =
-    ov.netAssets !== null && ov.netAssets < 0 ? "text-[var(--clay)]" : "text-[var(--accent)]";
-  const updatedLabel = fetchedAt ? `更新于 ${fmtSyncTime(fetchedAt)}` : "还没读取过数据";
+  const [transparent, setTransparent] = useState(false);
+  const [images, setImages] = useState<string[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    widget.preview({ transparent }).then(({ images }) => { if (live) setImages(images); })
+      .catch(() => { if (live) setImages([]); });
+    return () => { live = false; };
+  }, [fetchedAt, transparent]);
   return (
-    <SubPage
-      title="小组件预览"
-      Icon={LayoutGrid}
-      iconClassName="text-[#3e7cb1]"
-      closing={closing}
-      onBack={onBack}
-      backLabel="返回我的"
-    >
-      <section
-        aria-label="小组件预览"
-        className="glass rounded-[var(--radius)] p-5"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-[var(--dim)]">桌面小组件长这样</p>
-          <div
-            role="group"
-            aria-label="预览尺寸"
-            className="flex shrink-0 rounded-full bg-[var(--surface-alt)] p-1"
-          >
-            {(
-              [
-                { id: "small", label: "小尺寸" },
-                { id: "medium", label: "中尺寸" },
-              ] as const
-            ).map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                aria-label={`预览${label}小组件`}
-                aria-pressed={size === id}
-                onClick={() => setSize(id)}
-                className={
-                  size === id
-                    ? "rounded-full bg-white px-3.5 py-1 text-xs font-semibold text-[var(--text)] shadow-sm transition-all duration-300"
-                    : "rounded-full px-3.5 py-1 text-xs text-[var(--dim)] transition-all duration-300"
-                }
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+    <SubPage title="小组件预览" Icon={LayoutGrid} iconClassName="text-[#3e7cb1]"
+      closing={closing} onBack={onBack} backLabel="返回我的">
+      <section className="rounded-3xl bg-[#edf7fa] px-4 py-5 text-[#193447]">
+        <p className="text-sm">点击桌面卡片选择余额账户，点眼睛隐藏金额，点加号直接记账。本月收支统计全部账户。</p>
+        <div className="mt-4 flex justify-center gap-2">
+          {["纯白背景","完全透明"].map((name,i) => (
+            <button key={name} aria-pressed={transparent === !!i} onClick={() => setTransparent(!!i)}
+              className="rounded-full px-4 py-2 text-sm bg-white aria-pressed:bg-[#8de0da]">{name}</button>
+          ))}
         </div>
-
-        <div className="mt-5 flex justify-center">
-          {size === "small" ? (
-            <div
-              aria-label="小尺寸小组件预览"
-              className="glass flex aspect-square w-44 max-w-full flex-col justify-between rounded-[28px] p-4"
-            >
-              <div>
-                <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
-                  <Scale size={12} aria-hidden />
-                  净资产
-                </div>
-                <div
-                  className={`mt-1 whitespace-nowrap font-[family-name:var(--font-ledger)] text-[22px] font-semibold leading-tight ${netColor}`}
-                >
-                  {ov.netAssets !== null ? <AnimatedMoney value={ov.netAssets} /> : "—"}
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
-                  <TrendingDown size={12} aria-hidden />
-                  本月支出
-                </div>
-                <div className="mt-0.5 font-[family-name:var(--font-ledger)] text-lg font-semibold leading-tight text-[var(--clay)]">
-                  {cashflow.expense === 0 ? "¥0.00" : <AnimatedMoney value={cashflow.expense} />}
-                </div>
-                <div className="mt-2 text-[10px] text-[var(--dim)]">{updatedLabel}</div>
-              </div>
-            </div>
-          ) : (
-            <div
-              aria-label="中尺寸小组件预览"
-              className="glass flex aspect-[15/7] w-full max-w-[360px] flex-col justify-between rounded-[28px] p-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
-                    <Scale size={12} aria-hidden />
-                    净资产
-                  </div>
-                  <div
-                    className={`mt-0.5 whitespace-nowrap font-[family-name:var(--font-ledger)] text-2xl font-semibold leading-tight ${netColor}`}
-                  >
-                    {ov.netAssets !== null ? <AnimatedMoney value={ov.netAssets} /> : "—"}
-                  </div>
-                </div>
-                <div className="shrink-0 pt-0.5 text-[10px] text-[var(--dim)]">
-                  {updatedLabel}
-                </div>
-              </div>
-              <div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
-                      <TrendingUp size={12} aria-hidden />
-                      本月收入
-                    </div>
-                    <div className="mt-0.5 whitespace-nowrap font-[family-name:var(--font-ledger)] text-base font-semibold leading-tight text-[var(--accent)]">
-                      {cashflow.income === 0 ? "¥0.00" : <AnimatedMoney value={cashflow.income} />}
-                    </div>
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
-                      <TrendingDown size={12} aria-hidden />
-                      本月支出
-                    </div>
-                    <div className="mt-0.5 whitespace-nowrap font-[family-name:var(--font-ledger)] text-base font-semibold leading-tight text-[var(--clay)]">
-                      {cashflow.expense === 0 ? "¥0.00" : <AnimatedMoney value={cashflow.expense} />}
-                    </div>
-                  </div>
-                </div>
-                <div className="mt-2">
-                  <CashflowRatioBar income={cashflow.income} expense={cashflow.expense} />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        {!images ? "正在生成预览…" : !images.length ? "请在 Android 应用内查看预览" :
+          images.map((src, i) => (
+            <figure key={i} className="mt-5 text-center">
+              <img className="mx-auto" style={{ width: i === 0 ? "50%" : "100%" }}
+                src={src} alt="桌面组件实时预览" />
+              <figcaption className="mt-2 text-sm">{["小尺寸 2×2","中尺寸 4×2","大尺寸 4×4"][i]}</figcaption>
+            </figure>
+          ))}
       </section>
     </SubPage>
   );
 }
 
-// 我的页（2026-12-25 按草图骨架改版，12-26 压至一屏）：顶部「个人
-// 与设置」卡，下面三组分组列表（账户管理/分类管理/隐藏显示/小组件
-// 预览；数据管理；提醒设置/关于 Ownly），每行小图标 + 标题 + 一行
-// 说明 + 箭头，点进对应二级页。数据同步 / 备份与恢复 / 导入导出
-// 合并在「数据管理」一个入口里，点进去再分三部分。分类管理先是
-// 简单版（列出现有分类），备份与恢复 / 导入导出 / 提醒设置先是
-// 说明，功能之后再做，页面里如实写清。一屏定高（.page-fit）：
-// 个人卡和三组卡按行数比例分高度（flexBasis 0 + flexGrow），行
-// min-h-0 真压缩间距、字体不变，手机上完整显示不滑动、不重叠。
 type MineInfoPageId = "profile" | "categories" | "reminders" | "about";
 
 function MineEntryRow({
@@ -8773,7 +8651,6 @@ export function App() {
             ) : null}
             {subPage === "widget" ? (
               <WidgetPreviewPage
-                snapshot={snapshot}
                 fetchedAt={data?.fetchedAt ?? null}
                 closing={subClosing}
                 onBack={closeSubPage}

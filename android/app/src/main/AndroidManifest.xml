@@ -24,16 +24,16 @@
 
         </activity>
 
-        <activity android:name=".WidgetConfigActivity" android:exported="true" android:theme="@style/AppTheme" />
-        <activity android:name=".RecordPopupActivity" android:exported="false" android:theme="@style/AppTheme.WidgetPopup" android:launchMode="singleTop" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" />
-        <receiver android:name=".OwnlyWidgetProvider" android:exported="true" android:label="Ownly 记账">
+        <activity android:name=".WidgetConfigActivity" android:exported="true" android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
+        <activity android:name=".RecordPopupActivity" android:exported="false" android:theme="@style/AppTheme.WidgetPopup" android:taskAffinity="${applicationId}.quick" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" />
+        <receiver android:name=".OwnlyWidgetProvider" android:exported="false" android:label="Ownly 记账">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
-        <receiver android:name=".OwnlyMediumWidgetProvider" android:exported="true" android:label="Ownly 中号">
+        <receiver android:name=".OwnlyMediumWidgetProvider" android:exported="false" android:label="Ownly 中号">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_medium_info" />
         </receiver>
-        <receiver android:name=".OwnlyLargeWidgetProvider" android:exported="true" android:label="Ownly 大号">
+        <receiver android:name=".OwnlyLargeWidgetProvider" android:exported="false" android:label="Ownly 大号">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_large_info" />
         </receiver>
 

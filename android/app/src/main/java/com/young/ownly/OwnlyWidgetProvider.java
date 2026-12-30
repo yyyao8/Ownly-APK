@@ -29,41 +29,41 @@ public class OwnlyWidgetProvider extends AppWidgetProvider {
         super.onReceive(c, i);
     }
 
+
+    @Override public void onDeleted(Context c,int[] ids) {
+        android.content.SharedPreferences.Editor editor=c.getSharedPreferences(WidgetPlugin.PREFS,0).edit();
+        for(int id:ids) editor.remove(WidgetPlugin.CONFIG+id).remove("hidden_"+id).remove("clear_"+id);
+        editor.apply();
+    }
+
+    @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager manager,int id,android.os.Bundle options) {
+        update(c,manager,id);
+    }
+
     static void update(Context c, AppWidgetManager manager, int id) {
-        int layout = R.layout.widget_small;
-        try { android.appwidget.AppWidgetProviderInfo info = manager.getAppWidgetInfo(id); if (info != null && info.provider.getClassName().contains("Large")) layout = R.layout.widget_large; else if (info != null && info.provider.getClassName().contains("Medium")) layout = R.layout.widget_medium; } catch (Exception ignored) { }
-        RemoteViews v = new RemoteViews(c.getPackageName(), layout);
-        JSONObject data = WidgetPlugin.summary(c), account = WidgetPlugin.account(c, id, data);
-        boolean glass = WidgetPlugin.glass(c, id); int fg = glass ? Color.WHITE : Color.rgb(28, 58, 112);
-        v.setTextColor(R.id.widget_balance, fg);
-        v.setTextColor(R.id.widget_title, fg);
-        boolean hidden = c.getSharedPreferences(WidgetPlugin.PREFS, 0).getBoolean("hidden_" + id, false);
-        v.setTextViewText(R.id.widget_balance, hidden ? "¥ ****" : "¥" + money(account.optDouble("balance", 0)));
-        v.setTextColor(R.id.widget_income, fg); v.setTextColor(R.id.widget_expense, fg);
-        v.setTextViewText(R.id.widget_income, "本月收入 ¥" + money(data.optDouble("income", 0)));
-        v.setTextViewText(R.id.widget_expense, "支出 ¥" + money(data.optDouble("expense", 0)));
-        v.setTextColor(R.id.widget_month, fg); v.setTextViewText(R.id.widget_month, "本月支出\n¥" + money(data.optDouble("expense", 0)));
-        v.setTextColor(R.id.widget_legend, fg); v.setTextViewText(R.id.widget_legend, legend(data, layout == R.layout.widget_large));
-        v.setProgressBar(R.id.widget_progress, 100, (int)Math.min(100, data.optDouble("income", 0) > 0 ? data.optDouble("expense", 0) * 100 / data.optDouble("income", 1) : 0), false);
-        int donutId = R.id.widget_donut;
-        if (layout == R.layout.widget_small || layout == R.layout.widget_large) v.setImageViewBitmap(donutId, donut(data));
-        int bg = glass ? Color.argb(155, 170, 185, 236) : Color.WHITE;
-        GradientDrawable shape = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{glass ? Color.argb(165, 119, 185, 232) : Color.WHITE, glass ? Color.argb(175, 188, 127, 230) : Color.WHITE});
-        shape.setCornerRadius(32); shape.setStroke(2, glass ? Color.WHITE : Color.rgb(219, 231, 247));
-        v.setInt(R.id.widget_root, "setBackgroundColor", bg); v.setInt(R.id.widget_root, "setBackgroundResource", glass ? R.drawable.widget_glass : R.drawable.widget_white);
-        PendingIntent add = WidgetPlugin.action(c, id, "add", RecordPopupActivity.class);
-        PendingIntent config = WidgetPlugin.action(c, id, "config", WidgetConfigActivity.class);
-        v.setOnClickPendingIntent(R.id.widget_add, add); v.setOnClickPendingIntent(R.id.widget_eye, action(c, id));
-        v.setOnClickPendingIntent(R.id.widget_root, config);
-        manager.updateAppWidget(id, v);
+        synchronized (WidgetPlugin.class) {
+            android.appwidget.AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
+            if(info==null) return;
+            String name=info.provider.getClassName();
+            int size=name.contains("Large")?2:name.contains("Medium")?1:0;
+            int layout=size==2?R.layout.widget_large:size==1?R.layout.widget_medium:R.layout.widget_small;
+            android.os.Bundle opts=manager.getAppWidgetOptions(id);
+            boolean portrait=c.getResources().getConfiguration().orientation!=2;
+            int width=opts.getInt(portrait?AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH:AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH);
+            int height=opts.getInt(portrait?AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT:AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT);
+            if(width<=0) width=size==0?160:320;
+            if(height<=0) height=size==2?336:152;
+            RemoteViews v=new RemoteViews(c.getPackageName(),layout);
+            JSONObject data=WidgetPlugin.summary(c), account=WidgetPlugin.account(c,id,data);
+            boolean hidden=c.getSharedPreferences(WidgetPlugin.PREFS,0).getBoolean("hidden_"+id,false);
+            v.setImageViewBitmap(R.id.widget_card,Card.draw(data,account,size,hidden,c.getSharedPreferences(WidgetPlugin.PREFS,0).getBoolean("clear_"+id,false),width,height,c.getResources().getDisplayMetrics().density));
+            v.setContentDescription(R.id.widget_card,account.optString("name")+"，点击选择账户");
+            v.setContentDescription(R.id.widget_eye,hidden?"显示金额":"隐藏金额");
+            v.setOnClickPendingIntent(R.id.widget_add,WidgetPlugin.action(c,id,"add",RecordPopupActivity.class));
+            v.setOnClickPendingIntent(R.id.widget_eye,action(c,id));
+            v.setOnClickPendingIntent(R.id.widget_root,WidgetPlugin.action(c,id,"config",WidgetConfigActivity.class));
+            manager.updateAppWidget(id,v);
+        }
     }
     private static PendingIntent action(Context c, int id) { Intent i = new Intent(c, OwnlyWidgetProvider.class); i.setAction("toggle_" + id); i.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id); return PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE); }
-    private static String money(double n) { return NumberFormat.getNumberInstance(Locale.CHINA).format(n); }
-    private static Bitmap donut(JSONObject data) {
-        int size=240; Bitmap bitmap=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888); Canvas canvas=new Canvas(bitmap); Paint p=new Paint(Paint.ANTI_ALIAS_FLAG); RectF bounds=new RectF(12,12,size-12,size-12);
-        int[] colors={0xFFFFAE42,0xFF53CDB1,0xFF88B7F7,0xFFDADFF0}; JSONArray rows=data.optJSONArray("categories"); double total=0; if(rows!=null)for(int i=0;i<rows.length();i++)total+=rows.optJSONObject(i)==null?0:rows.optJSONObject(i).optDouble("amount",0);
-        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(28);float start=-90;if(total<=0){p.setColor(colors[2]);canvas.drawArc(bounds,0,359,false,p);}else if(rows!=null){for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;float sweep=(float)(row.optDouble("amount",0)*360/total);p.setColor(colors[i%colors.length]);canvas.drawArc(bounds,start,sweep,false,p);start+=sweep;}}
-        return bitmap;
-    }
-    private static String legend(JSONObject d, boolean amounts) { JSONArray a = d.optJSONArray("categories"); if (a == null) return "餐饮   0%\n交通   0%\n购物   0%"; StringBuilder b = new StringBuilder(); for (int i = 0; i < Math.min(a.length(), 3); i++) { JSONObject x = a.optJSONObject(i); if (x == null) continue; if (i > 0) b.append('\n'); b.append(x.optString("name", "其他")).append("   ").append(amounts ? "¥" + money(x.optDouble("amount", 0)) : x.optInt("percent", 0) + "%"); } return b.toString(); }
 }

@@ -1,0 +1,69 @@
+name: Ownly test APK
+on:
+  push:
+    branches: [test]
+    paths:
+      - '.github/workflows/test-apk.yml'
+      - 'android/**'
+      - 'client/**'
+      - 'scripts/**'
+permissions:
+  contents: read
+concurrency:
+  group: ownly-test-release
+  cancel-in-progress: false
+jobs:
+  beta:
+    if: github.ref == 'refs/heads/test'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck && bun run test:local-data && bun run android:sync
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Sign beta only
+        env:
+          KEYSTORE: ${{ secrets.OWNLY_KEYSTORE_B64 }}
+          ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD: ${{ secrets.OWNLY_KEYSTORE_PASSWORD }}
+        working-directory: android
+        run: |
+          set -eu
+          test -n "$KEYSTORE" && test -n "$ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD" || exit 1
+          trap 'rm -f app/ownly-release.p12' EXIT
+          umask 077
+          printf %s "$KEYSTORE" | base64 -d > app/ownly-release.p12
+          unset KEYSTORE
+          ./gradlew --no-daemon -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleBetaRelease
+      - name: Verify identity and upgrade certificate
+        run: |
+          set -euo pipefail
+          apk=Ownly-v1.0.8-test.apk
+          cp android/app/build/outputs/apk/beta/release/*.apk "$apk"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/aapt" dump badging "$apk" > badging
+          grep "^package: name='com.young.ownly.test' versionCode='9' versionName='1.0.8-test'" badging
+          "$bt/apksigner" verify --print-certs "$apk" | tee cert
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 78b2b59d32b097b64ca7ef27d60ae2d7e405653f579f60d668ae40188888c360' cert
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ownly-apk-test
+          path: Ownly-v1.0.8-test.apk
+      - name: Publish only this prerelease once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh api repos/$GITHUB_REPOSITORY/branches/test --jq .commit.sha)" = "$GITHUB_SHA"
+          if gh release view v1.0.8-test >/dev/null 2>&1; then exit 0; fi
+          gh release create v1.0.8-test Ownly-v1.0.8-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly v1.0.8-test' --notes '仅供测试版覆盖安装。更新后请先打开测试版同步账户。三种桌面卡片支持独立账户、纯白或透明背景、隐私开关和快捷记账。本月收支统计全部账户。'

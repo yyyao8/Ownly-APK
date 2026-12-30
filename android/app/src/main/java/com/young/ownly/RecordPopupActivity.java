@@ -2,32 +2,231 @@ package com.young.ownly;
 
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
-import android.content.Context;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.view.Gravity;
-import android.view.Window;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.RadioGroup;
-import android.widget.TextView;
-import org.json.JSONArray;
-import org.json.JSONObject;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
-import java.util.UUID;
+import android.text.InputType;
+import android.view.*;
+import android.widget.*;
+import org.json.*;
+import java.util.*;
 
 public class RecordPopupActivity extends Activity {
-    private String type="支出", category="餐饮"; private LinearLayout cats; private EditText amount;
-    @Override protected void onCreate(Bundle state){super.onCreate(state);getWindow().requestFeature(Window.FEATURE_NO_TITLE);getWindow().setBackgroundDrawableResource(android.R.color.transparent);build();}
-    private void build(){ LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(26,24,26,22);root.setBackground(round(0xFFFFFFFF,28,0));TextView title=new TextView(this);title.setText("记一笔");title.setTextSize(25);title.setTextColor(0xFF1C3A70);title.setTypeface(null,1);root.addView(title);
-        RadioGroup toggle=new RadioGroup(this);toggle.setOrientation(RadioGroup.HORIZONTAL);Button expense=new Button(this);expense.setText("支出");Button income=new Button(this);income.setText("收入");toggle.addView(expense);toggle.addView(income);expense.setOnClickListener(v->{type="支出";category="餐饮";renderCats();});income.setOnClickListener(v->{type="收入";category="工资";renderCats();});root.addView(toggle);
-        amount=new EditText(this);amount.setSingleLine(true);amount.setTextSize(30);amount.setTextColor(0xFF1C3A70);amount.setHint("¥  金额");amount.setInputType(8194);root.addView(amount);
-        cats=new LinearLayout(this);cats.setOrientation(LinearLayout.VERTICAL);root.addView(cats);renderCats();Button save=new Button(this);save.setText("保存");save.setTextColor(Color.WHITE);save.setBackground(round(0xFF397BD1,64,0));save.setOnClickListener(v->save());root.addView(save);setContentView(root);getWindow().setLayout((int)(getResources().getDisplayMetrics().widthPixels*.88),-2); }
-    private void renderCats(){if(cats==null)return;cats.removeAllViews();String[] names=type.equals("支出")?new String[]{"餐饮","交通","购物","娱乐","日用","医疗","其他"}:new String[]{"工资","奖金","其他"};for(int start=0;start<names.length;start+=3){LinearLayout row=new LinearLayout(this);for(int j=start;j<Math.min(start+3,names.length);j++){final String n=names[j];Button b=new Button(this);b.setText(n);b.setTextColor(0xFF1C3A70);b.setBackground(round(n.equals(category)?0xFFFFF0DB:0xFFF2F6FB,36,n.equals(category)?0xFFFFA02A:0xFFDCE7F5));row.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{category=n;renderCats();});}cats.addView(row);}}
-    private void save(){double value;try{value=Double.parseDouble(amount.getText().toString().replace(",",""));}catch(Exception e){amount.setError("请输入金额");return;}if(value<=0){amount.setError("金额要大于 0");return;}try{JSONObject r=new JSONObject();String id="WIDGET-"+UUID.randomUUID();String date=new SimpleDateFormat("yyyy-MM-dd",Locale.CHINA).format(new Date());r.put("id",id);r.put("date",date);r.put("type",type);r.put("category",category);r.put("amount",value);r.put("note","");r.put("createdAt",new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX",Locale.CHINA).format(new Date()));JSONObject summary=WidgetPlugin.summary(this);String account=getSharedPreferences(WidgetPlugin.PREFS,Context.MODE_PRIVATE).getString(WidgetPlugin.CONFIG+getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1),"all");JSONArray ac=summary.optJSONArray("accounts");if("all".equals(account)&&ac!=null){String key=type.equals("收入")?"defaultIncome":"defaultExpense";for(int i=0;i<ac.length();i++){JSONObject a=ac.optJSONObject(i);if(a!=null&&a.optBoolean(key)){account=a.optString("id");break;}}if("all".equals(account)&&ac.length()>0)account=ac.getJSONObject(0).optString("id");}r.put("accountId",account);r.put("toAccountId","");android.content.SharedPreferences p=getSharedPreferences(WidgetPlugin.PREFS,0);JSONArray q=new JSONArray(p.getString(WidgetPlugin.QUEUE,"[]"));q.put(r);if(!p.edit().putString(WidgetPlugin.QUEUE,q.toString()).commit())throw new Exception("待处理记账保存失败");if(ac!=null)for(int i=0;i<ac.length();i++){JSONObject a=ac.optJSONObject(i);if(a!=null&&account.equals(a.optString("id")))a.put("balance",a.optDouble("balance",0)+(type.equals("收入")?value:-value));}double delta=type.equals("收入")?value:-value;summary.put("balance",summary.optDouble("balance",0)+delta);if(date.startsWith(new SimpleDateFormat("yyyy-MM",Locale.CHINA).format(new Date()))){String key=type.equals("收入")?"income":"expense";summary.put(key,summary.optDouble(key,0)+value);if(type.equals("支出")){JSONArray old=summary.optJSONArray("categories");JSONArray next=new JSONArray();boolean found=false;if(old!=null)for(int i=0;i<old.length();i++){JSONObject x=old.optJSONObject(i);if(x==null)continue;if(category.equals(x.optString("name"))){x.put("amount",x.optDouble("amount",0)+value);found=true;}next.put(x);}if(!found){JSONObject x=new JSONObject();x.put("name",category);x.put("amount",value);next.put(x);}for(int i=0;i<next.length();i++){JSONObject x=next.optJSONObject(i);if(x!=null)x.put("percent",Math.round(x.optDouble("amount",0)*100/summary.optDouble("expense",1)));}summary.put("categories",next);}}p.edit().putString(WidgetPlugin.DATA,summary.toString()).apply();WidgetPlugin.refresh(this);finish();}catch(Exception ignored){amount.setError("保存失败，请重试");}}
-    private GradientDrawable round(int color,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(radius);if(stroke!=0)d.setStroke(2,stroke);return d;}
+    private JSONObject data;
+    private JSONArray accounts;
+    private Spinner account;
+    private LinearLayout grid;
+    private String category;
+    private EditText amount,note;
+    private RadioButton income;
+    private Button save;
+    private String selected;
+    private String rowId;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        rowId=state==null?"WIDGET-"+UUID.randomUUID():state.getString("rowId");
+        int id=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);
+        selected=getSharedPreferences(WidgetPlugin.PREFS,0).getString(WidgetPlugin.CONFIG+id,"all");
+        data=WidgetPlugin.summary(this);
+        accounts=data.optJSONArray("accounts");
+        if(accounts==null || accounts.length()==0 || !data.has("month")) {
+            Toast.makeText(this,"请先打开测试版同步记账账户",Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        int pad=(int)(20*getResources().getDisplayMetrics().density);
+        LinearLayout root=new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad,pad,pad,pad);
+        getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        root.setBackground(round(0xffffffff,24));
+        FrameLayout header=new FrameLayout(this);
+        TextView title=new TextView(this);
+        title.setText("记一笔");
+        title.setTextColor(0xff193447);
+        title.setTextSize(23);
+        title.setGravity(Gravity.CENTER);
+        title.setTypeface(null,1);
+        header.addView(title,-1,dp(44));
+        TextView close=new TextView(this);
+        close.setText("×");
+        close.setTextSize(26);
+        close.setGravity(Gravity.CENTER);
+        close.setContentDescription("关闭");
+        close.setOnClickListener(v->finish());
+        header.addView(close,new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.END));
+        root.addView(header);
+        RadioGroup types=new RadioGroup(this);
+        types.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton expense=new RadioButton(this);
+        expense.setId(View.generateViewId());
+        expense.setText("支出");
+        income=new RadioButton(this);
+        income.setId(View.generateViewId());
+        income.setText("收入");
+        types.setBackground(round(0xfff3f6f8,22));
+        for(RadioButton option:new RadioButton[]{expense,income}) {
+            option.setButtonDrawable((android.graphics.drawable.Drawable)null);
+            option.setGravity(Gravity.CENTER);
+            types.addView(option,new RadioGroup.LayoutParams(0,dp(40),1));
+        }
+        root.addView(types);
+        amount=new EditText(this);
+        amount.setHint("¥  金额");
+        amount.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        amount.setTextSize(28);
+        root.addView(amount);
+
+        account=spinner(root,"账户");
+        List<String> names=new ArrayList<>();
+        for(int i=0;i<accounts.length();i++) names.add(accounts.optJSONObject(i).optString("name"));
+        account.setAdapter(adapter(names));
+        TextView caption=new TextView(this);
+        caption.setText("分类");
+        root.addView(caption);
+        grid=new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        root.addView(grid);
+        types.setOnCheckedChangeListener((group,checked)->{
+            for(RadioButton option:new RadioButton[]{expense,income}) {
+                boolean active=checked==option.getId();
+                option.setBackground(round(active?0xff169e96:0,22));
+                option.setTextColor(active?0xffffffff:0xff193447);
+            }
+            selectDefaults();
+        });
+        types.check(state!=null && state.getBoolean("income")?income.getId():expense.getId());
+        note=new EditText(this);
+        note.setHint("备注（可选）");
+        note.setSingleLine(true);
+        root.addView(note);
+        if(state!=null) {
+            amount.setText(state.getString("amount"));
+            note.setText(state.getString("note"));
+            restoreChoice(account,state.getString("account"));
+            renderGrid(state.getString("category"));
+        }
+        save=new Button(this);
+        save.setText("保存");
+        save.setTextColor(0xffffffff);
+        save.setBackground(round(0xff169e96,24));
+        save.setOnClickListener(v->saveRecord());
+        root.addView(save);
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(root);
+        setContentView(scroll);
+        getWindow().setLayout((int)(getResources().getDisplayMetrics().widthPixels*.88),-2);
+    }
+
+    private Spinner spinner(LinearLayout parent,String title) {
+        TextView label=new TextView(this);
+        label.setText(title);
+        parent.addView(label);
+        Spinner field=new Spinner(this,Spinner.MODE_DIALOG);
+        field.setPrompt(title);
+        parent.addView(field,-1,(int)(48*getResources().getDisplayMetrics().density));
+        return field;
+    }
+
+    private ArrayAdapter<String> adapter(List<String> items) {
+        ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,items);
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        return a;
+    }
+
+    private int dp(int n) {
+        return Math.round(n*getResources().getDisplayMetrics().density);
+    }
+
+    private android.graphics.drawable.GradientDrawable round(int color,int radius) {
+        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    private void renderGrid(String choice) {
+        grid.removeAllViews();
+        JSONArray items=data.optJSONArray(income.isChecked()?"incomeChoices":"expenseChoices");
+        category=items.optString(0);
+        for(int i=0;i<items.length();i++) if(choice.equals(items.optString(i))) category=choice;
+        for(int i=0;i<items.length();i+=3) {
+            LinearLayout row=new LinearLayout(this);
+            for(int j=i;j<i+3;j++) {
+                TextView cell=new TextView(this);
+                String name=items.optString(j);
+                if(j<items.length()) {
+                    boolean active=name.equals(category);
+                    cell.setText(name);
+                    cell.setGravity(Gravity.CENTER);
+                    cell.setTextColor(active?0xff086762:0xff193447);
+                    cell.setBackground(round(active?0xffbdefe9:0xfff3f6f8,10));
+                    cell.setOnClickListener(v->renderGrid(name));
+                    cell.setMinHeight(dp(42));
+                }
+                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);
+                params.setMargins(dp(3),dp(3),dp(3),dp(3));
+                row.addView(cell,params);
+            }
+            grid.addView(row);
+        }
+    }
+
+    private void selectDefaults() {
+        boolean plus=income.isChecked();
+        JSONArray choices=data.optJSONArray(plus?"incomeChoices":"expenseChoices");
+        List<String> items=new ArrayList<>();
+        for(int i=0;i<choices.length();i++) items.add(choices.optString(i));
+        renderGrid(items.get(0));
+        for(int i=0;i<accounts.length();i++) {
+            JSONObject row=accounts.optJSONObject(i);
+            if(selected.equals(row.optString("id")) || ("all".equals(selected) &&
+                    row.optBoolean(plus?"defaultIncome":"defaultExpense"))) {
+                account.setSelection(i);
+                break;
+            }
+        }
+    }
+
+    private void restoreChoice(Spinner field,String value) {
+        for(int i=0;i<field.getCount();i++) {
+            String key=field==account?accounts.optJSONObject(i).optString("id"):field.getItemAtPosition(i).toString();
+            if(key.equals(value)) field.setSelection(i);
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("rowId",rowId);
+        state.putString("amount",amount.getText().toString());
+        state.putString("note",note.getText().toString());
+        state.putBoolean("income",income.isChecked());
+        state.putString("account",accounts.optJSONObject(account.getSelectedItemPosition()).optString("id"));
+        state.putString("category",category);
+    }
+
+    private void saveRecord() {
+        String raw=amount.getText().toString().trim().replace(',','.');
+        if(!raw.matches("[0-9]{1,12}([.][0-9]{1,2})?") || Double.parseDouble(raw)<=0) {
+            amount.setError("请输入正金额，最多两位小数");
+            return;
+        }
+        save.setEnabled(false);
+        try {
+            String accountId=accounts.getJSONObject(account.getSelectedItemPosition()).getString("id");
+            JSONObject row=new JSONObject().put("id",rowId).put("date",WidgetPlugin.today())
+                .put("amount",Double.parseDouble(raw)).put("type",income.isChecked()?"收入":"支出")
+                .put("category",category).put("accountId",accountId)
+                .put("note",note.getText().toString().trim())
+                .put("createdAt",new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX",Locale.US).format(new Date()));
+            WidgetPlugin.enqueue(this,row);
+        } catch(Exception e) {
+            amount.setError("保存失败，请检查账户和可用空间后重试");
+            save.setEnabled(true);
+            return;
+        }
+        finish();
+        try { WidgetPlugin.refresh(this); }
+        catch(RuntimeException e) { Toast.makeText(this,"已保存，桌面稍后刷新",Toast.LENGTH_LONG).show(); }
+    }
 }
