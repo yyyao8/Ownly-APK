@@ -3,7 +3,7 @@ on:
   push:
     branches: [cloud-sync]
 permissions:
-  contents: read
+  contents: write
 jobs:
   apk:
     if: github.ref == 'refs/heads/cloud-sync'
@@ -82,3 +82,36 @@ jobs:
           echo '610ee8098cdb543a05b8b5210066ec5475557a44548181b93bc7f83b78db3e52  normal.apk' | sha256sum -c -
           echo '60f510a35696ce95bc62bfde52baf34ba8d3fe579ada8b3ad444b264626552c5  prior.apk' | sha256sum -c -
           bash scripts/probe/install.sh
+      - name: Publish registration lab pair
+        if: contains(github.event.head_commit.message, '[OTP1]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/branches/cloud-sync --jq .commit.sha)" = "$GITHUB_SHA"
+          lab=lab-v1.1.2-prev1.1.0-r1-c15
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$lab" >/dev/null 2>&1; then exit 1; fi
+          gh release create "$lab" Ownly-cloud-v1.1.2-cloud.1-test.apk Ownly-local-v1.1.0-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly · 邮箱验证与自动分库实验' --notes '云端实验包 v1.1.2-cloud.1-test 支持受限邮箱注册、六位验证码和登录，普通新账号默认分配 B，仅使用模拟数据。测试前请先配置服务端。本地回退包 v1.1.0-test 不含云登录。两包均使用测试版包名及版本码 15，回退请用本组安装包。'
+      - name: Verify public downloads and previous client selection
+        if: contains(github.event.head_commit.message, '[OTP1]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          lab=lab-v1.1.2-prev1.1.0-r1-c15
+          for apk in Ownly-*.apk; do
+            curl -fsSL --retry 4 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$lab/$apk" -o "$RUNNER_TEMP/$apk"
+            cmp "$RUNNER_TEMP/$apk" "$apk"
+            sha256sum "$RUNNER_TEMP/$apk"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 78b2b59d32b097b64ca7ef27d60ae2d7e405653f579f60d668ae40188888c360'
+          done
+          mkdir -p previous
+          for f in packageChannels switchBuild; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/client/src/$f.ts?ref=a2743651c2cf56f7099990b373dd42e8f44067af" --jq .content | base64 -d > previous/$f.ts
+          done
+          for i in 1 2 3 4; do
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > feed.json
+            if bun -e 'import {refreshPair,normalTest} from "./previous/packageChannels"; import list from "./feed.json"; const pair=refreshPair(list); console.log(pair?.tag,normalTest(list)?.tag_name); if(pair?.tag!=="lab-v1.1.2-prev1.1.0-r1-c15" || normalTest(list)?.tag_name!=="v1.1.0-test") process.exit(1)'; then exit 0; fi
+            sleep 10
+          done
+          exit 1
