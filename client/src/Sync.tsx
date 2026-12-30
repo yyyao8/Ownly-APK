@@ -2,26 +2,30 @@ import { createPortal } from "react-dom";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { api, createApi, serialize } from "./api";
-import { SyncError,restore } from "./auth";
+import { SyncError,restore,type RestoreStep } from "./auth";
 import { storeFor, remote, push, pull, summary, original, type Session, type Store, type State, type Remote } from "./book";
 import { Login } from "./Login";
 import type { DbData } from "./localData";
 
-type Scope={api:typeof api;account?:{session:Session;store:Store};switchTo:(s?:Session)=>void};
+import { RestoreScreen } from "./RestoreScreen";
+
+type Scope={opened?:(ok:boolean)=>void;api:typeof api;account?:{session:Session;store:Store};switchTo:(s?:Session)=>void};
 const context=createContext<Scope>({api,switchTo:()=>{}});
 export const useBook=()=>useContext(context);
 // A single rotation per WebView, including React StrictMode remounts.
 let restoring:ReturnType<typeof restore>|undefined;
 export function Books({children}:{children:ReactNode}){
   const [scope,set]=useState<{session?:Session;epoch:number;mode:"start"|"choose"|"book"}>({epoch:0,mode:"start"});
+  const [step,report]=useState<RestoreStep>("checking");
+  const [opening,setOpening]=useState(false);
   const [warning,warn]=useState("");
   useEffect(()=>{
     let live=true;
     const choose=()=>set({mode:"choose",epoch:0});
-    void (restoring??=restore()).then(session=>{
+    void (restoring??=restore(report)).then(session=>{
       if(!live)return;
       restoring=undefined;
-      if(session)set({session,epoch:1,mode:"book"});else choose();
+      if(session){setOpening(true);set({session,epoch:1,mode:"book"})}else choose();
     },()=>{
       if(!live)return;
       restoring=undefined;
@@ -30,7 +34,6 @@ export function Books({children}:{children:ReactNode}){
     });
     return ()=>{live=false};
   },[]);
-  if(scope.mode==="start")return <p className="p-12 text-center text-sm">正在检查登录状态…</p>;
   if(scope.mode==="choose")return <main className="mx-auto max-w-md px-5 pb-12 pt-[calc(3rem+env(safe-area-inset-top))] text-[var(--text)]">
     <div className="text-lg font-semibold tracking-wide text-[var(--accent)]">Ownly</div>
     <section className="glass mt-6 rounded-3xl p-5">
@@ -39,17 +42,27 @@ export function Books({children}:{children:ReactNode}){
         local={()=>{warn("");set({epoch:scope.epoch+1,mode:"book"})}}/>
     </section>
   </main>;
-  return <BooksInstance key={scope.epoch} session={scope.session}
-    change={session=>set({session,epoch:scope.epoch+1,mode:session?"book":"choose"})}>{children}</BooksInstance>;
+  return <>
+    {(scope.mode==="start"||opening)&&<RestoreScreen step={step}/>}
+    {scope.mode==="book"&&<BooksInstance key={scope.epoch} session={scope.session}
+    opened={opening?(ok)=>{
+      setOpening(false);
+      if(!ok){
+        warn("暂时无法打开账本，请重新登录或仅本地使用。");
+        set({mode:"choose",epoch:scope.epoch});
+      }
+    }:undefined}
+    change={session=>set({session,epoch:scope.epoch+1,mode:session?"book":"choose"})}>{children}</BooksInstance>}
+  </>;
 }
-function BooksInstance({session,children,change}:{session?:Session;children:ReactNode;change:Scope["switchTo"]}){
+function BooksInstance({session,children,change,opened}:{opened?:Scope["opened"];session?:Session;children:ReactNode;change:Scope["switchTo"]}){
   const [client]=useState(()=>new QueryClient());
   const [value]=useState<Scope>(()=>{
     const account=session?{session,store:storeFor(session)}:undefined;
     return {api:account?createApi(account.store):api,account,switchTo:change};
   });
   useEffect(()=>()=>client.clear(),[client]);
-  return <context.Provider value={value}><QueryClientProvider client={client}>{children}</QueryClientProvider></context.Provider>;
+  return <context.Provider value={{...value,opened}}><QueryClientProvider client={client}>{children}</QueryClientProvider></context.Provider>;
 }
 const primary="w-full rounded-full bg-[var(--accent)] px-4 py-3 text-sm font-medium text-[var(--on-accent)] disabled:opacity-50";
 const secondary="w-full rounded-2xl bg-[var(--accent-soft)] px-4 py-3 text-sm font-semibold text-[var(--accent)] disabled:opacity-50";

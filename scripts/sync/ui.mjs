@@ -14,12 +14,19 @@ Object.assign(w,{indexedDB,TextEncoder,TextDecoder,ResizeObserver:class {observe
 const wait=(ms=100)=>new Promise(r=>setTimeout(r,ms));
 const email="tester@example.invalid",owner=randomUUID(),ledger=randomUUID(),token=randomUUID();
 const code=String(Math.floor(Math.random()*1000000)).padStart(6,"0");
-const installed=rollback?"1.1.2-test":"1.1.3-test";
+const installed=rollback?"1.1.3-test":"1.1.4-test";
 let invalidOwner=false,offline=false,saved,refresh=randomUUID();const downloads=[];
+let trace=false;
+const stages=[];
+async function observeStage(){
+ if(!trace)return;
+ await wait(60);
+ stages.push(doc.querySelector(".ownly-restore [role=status]")?.textContent);
+}
 w.androidBridge={};
 w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['load','save','clear'].map(name=>({name,rtype:'promise'}))},{name:"App",methods:[{name:"addListener"},{name:"removeListener",rtype:"promise"}]},{name:"AppUpdater",methods:["addListener","removeListener","getChannel","downloadApk","installApk"].map(name=>({name,rtype:"promise"}))}],
  nativePromise:async(_,method,args)=>{
-   if(method==="load")return {value:saved};
+   if(method==="load"){await observeStage();return {value:saved}}
    if(method==="save")saved=args.value;
    if(method==="clear")saved=undefined;
    if(method==="getChannel")return {version:installed,channel:"test"};
@@ -28,10 +35,10 @@ w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['
  }};
 const state={owner,ledger,site:"B"};
 const base="https://github.com/yyyao8/Ownly-APK/releases/download/";
-const pair="rollback-v1.1.3-prev1.1.2-r1-c18";
+const pair="rollback-v1.1.4-prev1.1.3-r1-c19";
 const release=(tag,name)=>({tag_name:tag,prerelease:true,assets:[{name,state:"uploaded",size:10,browser_download_url:base+tag+"/"+name}]});
-const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.2-test.apk"),
- release("v1.1.3-test","Ownly-v1.1.3-test.apk"),release("v1.1.2-test","Ownly-v1.1.2-test.apk")];
+const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.3-test.apk"),
+ release("v1.1.4-test","Ownly-v1.1.4-test.apk"),release("v1.1.3-test","Ownly-v1.1.3-test.apk")];
 let writes=0,bad=0,reads=0,version;
 const response=data=>new Response(JSON.stringify(data));
 w.fetch=async(url,opts)=>{
@@ -40,6 +47,7 @@ w.fetch=async(url,opts)=>{
  if(u.origin!=="https://xvbxbovzlifrzhuhnvqn.supabase.co"||opts.redirect!=="error")bad++;
  const data=JSON.parse(opts.body||"{}");
  if(u.search==="?grant_type=refresh_token"){
+   await observeStage();
    if(offline)throw TypeError("offline");
    if(data.refresh_token!==refresh)return new Response(null,{status:400});
    refresh=randomUUID();
@@ -54,7 +62,7 @@ w.fetch=async(url,opts)=>{
  if(opts.headers.Authorization!=="Bearer "+token)bad++;
  if(u.pathname==="/auth/v1/logout")return new Response(null,{status:204});
  if(u.pathname!=="/functions/v1/ownly-sync")bad++;
- if(data.action==="route")return response(state);
+ if(data.action==="route"){await observeStage();return response(state)}
  if(data.action==="read"){reads++;return response({...state,head:writes,...version})}
  if(data.action!=="push"||data.base!==0||JSON.parse(data.payload).records.length!==1||data.payload.includes("widget_receipts"))bad++;
  version={revision:1,digest:data.digest,payload:data.payload};writes++;
@@ -105,13 +113,25 @@ if(!rollback){
    doc.getElementById("newroot").setAttribute("data-generated-space-root","");
    const next=make(readdirSync(path).find(n=>/^index-.*js$/.test(n)));await next.link(()=>{});await next.evaluate();await wait(550);
  };
- await restart();assert.ok(!button("检查并同步"));await click("打开我的栏目");await click("个人与设置");assert.ok(saved!==previous&&doc.body.textContent.includes(email));
+ trace=true;
+ await restart();
+ assert.deepEqual(stages,["正在检查登录状态…","正在连接服务器…","正在连接账本…"]);
+ assert.equal(doc.querySelector(".ownly-restore"),null);
+ assert.equal(doc.querySelector("h1")?.textContent,"总览");
+ assert.ok(!button("检查并同步"));await click("打开我的栏目");await click("个人与设置");assert.ok(saved!==previous&&doc.body.textContent.includes(email));
  await click("退出账号，返回登录页");assert.equal(saved,undefined);
+ stages.length=0;
  await restart();assert.ok(button("登录"));assert.equal(button("打开我的栏目"),undefined);
+ assert.deepEqual(stages,["正在检查登录状态…"]);
+ stages.length=0;
  saved=previous;await restart();assert.ok(button("登录"));assert.equal(saved,undefined);
  saved=JSON.stringify({owner,refresh});invalidOwner=true;await restart();
  assert.ok(button("登录"));assert.equal(saved,undefined);invalidOwner=false;
+ stages.length=0;
  saved=JSON.stringify({owner,refresh});offline=true;await restart();assert.ok(button("登录"));
+ assert.deepEqual(stages,["正在检查登录状态…","正在连接服务器…"]);
+ assert.equal(doc.querySelector(".restore-art"),null);
+ console.log("Live restoration stages, overview, missing credentials and offline recovery passed");
  await click("仅本地使用");offline=false;
  assert.ok(!doc.body.textContent.includes(email));
 }else await click("仅本地使用");
@@ -119,11 +139,11 @@ await click("打开我的栏目");await click("关于 Ownly");await click("检�
 assert.ok(doc.body.textContent.includes("暂无安装包"));
 if(rollback){
  await click("下载更新");
- assert.equal(downloads[0],base+"v1.1.3-test/Ownly-v1.1.3-test.apk");
+ assert.equal(downloads[0],base+"v1.1.4-test/Ownly-v1.1.4-test.apk");
 }else{
  const target=[...doc.querySelectorAll("button")].find(b=>b.textContent.includes("本地回退包"));
  target.click();await wait();
- assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.2-test.apk");
+ assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.3-test.apk");
 }
 assert.equal(bad,0);
 console.log("Release UI passed",installed,rollback?"normal upgrade":"registration, manual copy, logout and rollback");

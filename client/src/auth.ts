@@ -57,7 +57,7 @@ async function grant(body:object,mode:"password"|"refresh_token"){
   return data;
 }
 
-async function openSession(initial:Grant,remember:boolean,expected?:string){
+async function openSession(initial:Grant,remember:boolean,expected?:string,report?:(step:RestoreStep)=>void){
   const {id:owner,email}=initial.user;
   let current=initial,closed=false;
   async function persist(next:Grant){
@@ -68,6 +68,7 @@ async function openSession(initial:Grant,remember:boolean,expected?:string){
   try{
     if(expected && expected!==owner)throw new SyncError("请重新登录。");
     await persist(initial);
+    report?.("ledger");
     const route=await (await send(gateway,"POST",current.access_token,{action:"route"})).json();
     if(route?.owner!==owner || !uuid.test(route.ledger) || !["A","B"].includes(route.site))
       throw new SyncError("账本归属异常。");
@@ -114,14 +115,16 @@ export async function login(email:string,password:string,remember=false){
   await forget();
   return openSession(await grant({email,password},"password"),remember);
 }
-export async function restore(){
+export type RestoreStep="checking"|"server"|"ledger";
+export async function restore(report:(step:RestoreStep)=>void=()=>{}){
   const {value}=await vault.load();
   if(!value)return;
   const saved=JSON.parse(value);
   if(!uuid.test(saved?.owner)||typeof saved.refresh!=="string"){await forget();return}
   try{
+    report("server");
     const data=await grant({refresh_token:saved.refresh},"refresh_token");
-    return await openSession(data,true,saved.owner);
+    return await openSession(data,true,saved.owner,report);
   }catch(error){
     if(error instanceof Expired)await forget();
     throw error;

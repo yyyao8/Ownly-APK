@@ -1,0 +1,32 @@
+.ownly-restore {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: calc(1rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: clamp(1rem, 5vh, 3rem);
+}
+.restore-icon {
+  width: clamp(42px, 10vmin, 64px);
+  aspect-ratio: 1;
+  border-radius: 23%;
+  background: url("../../android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png") center / contain no-repeat;
+}
+.restore-art { width: min(48vw, 28vh, 184px); }
+@media (prefers-reduced-motion: no-preference) {
+  .restore-wallet { animation: ownly-float 2.8s ease-in-out infinite; }
+  .restore-coin { animation: ownly-drop 1.4s infinite; }
+}
+@keyframes ownly-float {
+  0%, 100% { transform: translateY(3px); }
+  50% { transform: translateY(-3px); }
+}
+@keyframes ownly-drop {
+  0% { transform: translateY(-10px); opacity: 0; }
+  16% { opacity: 1; }
+  28% { transform: translateY(0); animation-timing-function: ease-in; }
+  72%, 100% { transform: translateY(63px); opacity: 1; }
+}

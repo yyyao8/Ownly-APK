@@ -73,7 +73,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.3";
+const APP_VERSION = "1.1.4";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -7930,7 +7930,7 @@ function BottomNav({
 }
 
 export function App() {
-  const {api,account} = useBook();
+  const {api,account,opened} = useBook();
   const queryClient = useQueryClient();
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>("overview");
@@ -8100,6 +8100,7 @@ export function App() {
   const snapshotQuery = useQuery({
     queryKey: ["finance-snapshot"],
     queryFn: () => api.getSnapshot({}),
+    ...(opened ? { networkMode: "always" as const } : {}),
   });
 
   useEffect(() => {
@@ -8120,6 +8121,12 @@ export function App() {
     },
     onError: () => setSyncNote("刷新没成功，稍后再点一次试试"),
   });
+
+  // Keep the same recovery screen until the existing account query settles.
+  useEffect(()=>{
+    if(opened && !snapshotQuery.isPending)opened(snapshotQuery.isSuccess);
+  },[opened,snapshotQuery.isPending,snapshotQuery.isSuccess]);
+  if(opened)return null;
 
   const data = snapshotQuery.data;
   const snapshot = data?.snapshot ?? null;
