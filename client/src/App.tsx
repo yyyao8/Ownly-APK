@@ -1,3 +1,4 @@
+import { bundledPair, normalTest, refreshPair, type Release } from "./packageChannels";
 import { requestRelease } from "./releaseRequest";
 import { useMonthPlaceholder } from "./monthPlaceholder";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -60,7 +61,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { api, widget, type ApiResponse } from "./api";
 
 type AppUpdaterPlugin = {
-  getChannel(): Promise<{ channel: "official" | "test" }>;
+  getChannel(): Promise<{ channel: "official" | "test"; version?: string }>;
   downloadApk(options: { url: string }): Promise<{ bytes: number }>;
   installApk(): Promise<void>;
   addListener(eventName: "downloadProgress", listener: (event: { received: number; total: number; percent: number }) => void): Promise<PluginListenerHandle>;
@@ -71,7 +72,8 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.0.10";
+const APP_VERSION = "1.1.0";
+let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
 function useBackDismiss(active: boolean, dismiss: () => void) {
@@ -1758,6 +1760,9 @@ function MineInfoPage({
   onBack: () => void;
 }) {
   const [channel, setChannel] = useState<"official" | "test" | null>(null);
+  const [buildName, setBuildName] = useState("");
+  const [switchPair, setSwitchPair] = useState(confirmedPair);
+  const [pairWarning, setPairWarning] = useState("");
   const updateBusy = useRef(false);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [latestRelease, setLatestRelease] = useState<{ version: string; url: string } | null>(null);
@@ -1767,40 +1772,87 @@ function MineInfoPage({
   const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
   useEffect(() => {
     let active = true;
-    void appUpdater.getChannel().then(({ channel: detected }) => {
-      if (active) setChannel(detected);
+    void appUpdater.getChannel().then(({ channel: detected, version }) => {
+      if (active) {
+        setChannel(detected);
+        setBuildName(version ?? "");
+      }
     }).catch(() => {
       if (active) setChannel("official");
     });
     return () => { active = false; };
   }, []);
+  const [packageName, setPackageName] = useState("");
+  const installRelease = async (url: string, source = "") => {
+    if (updateBusy.current) return;
+    updateBusy.current = true;
+    if (source) setLatestRelease(null);
+    setPackageName(source);
+    setUpdateDownloading(true);
+    setDownloadPercent(0);
+    setUpdateMessage("");
+    let listener: PluginListenerHandle | undefined;
+    let listening = true;
+    try {
+      listener = await appUpdater.addListener("downloadProgress", (progress) => {
+        if (listening) setDownloadPercent(progress.percent >= 0 ? progress.percent : null);
+      });
+      await appUpdater.downloadApk({ url });
+    } catch {
+      setUpdateMessage("下载失败，请检查网络");
+      setUpdateDownloading(false);
+      setDownloadPercent(null);
+      updateBusy.current = false;
+      return;
+    } finally {
+      listening = false;
+      await listener?.remove().catch(() => {});
+    }
+    setDownloadPercent(100);
+    setUpdateMessage("下载完成，正在打开系统安装界面…");
+    setUpdateDownloading(false);
+    setUpdateInstalling(true);
+    try {
+      await appUpdater.installApk();
+    } catch {
+      setUpdateMessage("未授予安装权限或无法打开安装界面，请在系统设置中允许安装未知应用后重试");
+    } finally {
+      updateBusy.current = false;
+      setUpdateInstalling(false);
+      setUpdateDownloading(false);
+    }
+  };
   const checkRelease = async (target: "official" | "test") => {
     if (updateBusy.current || !channel) return;
     updateBusy.current = true;
     setUpdateChecking(true);
+    setPairWarning("");
     setLatestRelease(null);
     setUpdateMessage("");
     try {
       const endpoint = target === "test"
-        ? "https://api.github.com/repos/yyyao8/Ownly-APK/releases"
+        ? "https://api.github.com/repos/yyyao8/Ownly-APK/releases?per_page=100"
         : "https://api.github.com/repos/yyyao8/Ownly-APK/releases/latest";
-      const payload = await requestRelease(endpoint) as {
-        tag_name?: string;
-        prerelease?: boolean;
-        assets?: Array<{ name?: string; browser_download_url?: string }>;
-      } | Array<{
-        tag_name?: string;
-        prerelease?: boolean;
-        assets?: Array<{ name?: string; browser_download_url?: string }>;
-      }>;
+      const payload = await requestRelease(endpoint) as Release | Release[];
+      if (target === "test" && channel === "test" && Array.isArray(payload)) {
+        const next = refreshPair(payload, confirmedPair);
+        if (next) {
+          confirmedPair = next;
+          setSwitchPair(next);
+        } else {
+          setPairWarning("未确认新的切换包，保留上次版本。");
+        }
+      }
       const release = target === "test"
-        ? (Array.isArray(payload) ? payload.find((item) => item.prerelease && /-test/i.test(item.tag_name ?? "")) : undefined)
+        ? (Array.isArray(payload) ? normalTest(payload) : undefined)
         : (Array.isArray(payload) ? undefined : payload);
       if (!release) throw new Error("test release not found");
       const tag = release.tag_name?.trim();
       if (!tag) throw new Error("missing release tag");
       const version = tag.replace(/^v/i, "");
-      if (target === channel && version === `${APP_VERSION}${channel === "test" ? "-test" : ""}`) {
+      const installed = channel === "test" && /^\d+\.\d+\.\d+-test$/.test(buildName)
+        ? buildName : `${APP_VERSION}${channel === "test" ? "-test" : ""}`;
+      if (target === channel && version === installed) {
         setUpdateMessage("已是最新版本");
       } else {
         const apk = release.assets?.find((asset) => asset.name?.toLowerCase().endsWith(".apk") && asset.browser_download_url);
@@ -1915,7 +1967,7 @@ function MineInfoPage({
             </p>
             <div className="mt-4 flex items-center justify-between rounded-2xl bg-[var(--surface-alt)] px-4 py-3">
               <span className="text-sm text-[var(--dim)]">当前版本</span>
-              <span className="text-sm font-semibold text-[var(--text)]">v{APP_VERSION}</span>
+              <span className="text-sm font-semibold text-[var(--text)]">v{buildName || APP_VERSION}</span>
             </div>
             <button
               type="button"
@@ -1936,67 +1988,55 @@ function MineInfoPage({
                 下载测试版
               </button>
             ) : null}
+            {channel === "test" && (
+              <div className="mt-3 space-y-2">
+                {switchPair.packages.map(pkg => (
+                  <button
+                    key={pkg.file}
+                    type="button"
+                    disabled={updateChecking || updateDownloading || updateInstalling}
+                    onClick={() => void installRelease(
+                      pkg.url, pkg.name,
+                    )}
+                    className="flex w-full flex-wrap items-center justify-between gap-1 rounded-2xl bg-[var(--accent-soft)] px-4 py-3 text-sm text-[var(--accent)] disabled:opacity-60"
+                  >
+                    <span className="flex items-center gap-2 font-semibold">
+                      <Download size={16} aria-hidden />{pkg.name}
+                    </span>
+                    <span className="break-all text-xs tabular-nums">v{pkg.version}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {pairWarning && <p role="status" className="mt-2 text-xs text-[var(--dim)]">{pairWarning}</p>}
             {updateMessage ? <p role="status" className="mt-3 text-sm text-[var(--dim)]">{updateMessage}</p> : null}
+            {packageName && updateDownloading && (
+              <p className="mt-3 text-sm text-[var(--dim)]">正在下载{packageName}</p>
+            )}
+            {updateDownloading ? (
+              <div className="mt-3" aria-live="polite">
+                <div className="h-2 overflow-hidden rounded-full bg-[var(--border)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] transition-[width]"
+                    style={{ width: `${downloadPercent ?? 8}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-xs text-[var(--dim)]">
+                  {downloadPercent === null ? "正在下载…" : `下载进度 ${downloadPercent}%`}
+                </p>
+              </div>
+            ) : null}
             {latestRelease ? (
               <div role="status" className="mt-3 rounded-2xl bg-[var(--surface-alt)] p-4">
                 <p className="text-sm text-[var(--text)]">发现新版本 v{latestRelease.version}</p>
                 <button
                   type="button"
                   disabled={updateDownloading || updateInstalling}
-                  onClick={async () => {
-                    if (updateBusy.current) return;
-                    updateBusy.current = true;
-                    setUpdateDownloading(true);
-                    setDownloadPercent(0);
-                    setUpdateMessage("");
-                    let listener: PluginListenerHandle | undefined;
-                    let listening = true;
-                    try {
-                      listener = await appUpdater.addListener("downloadProgress", (progress) => {
-                        if (listening) setDownloadPercent(progress.percent >= 0 ? progress.percent : null);
-                      });
-                      await appUpdater.downloadApk({ url: latestRelease.url });
-                    } catch {
-                      setUpdateMessage("下载失败，请检查网络");
-                      setUpdateDownloading(false);
-                      setDownloadPercent(null);
-                      updateBusy.current = false;
-                      return;
-                    } finally {
-                      listening = false;
-                      await listener?.remove().catch(() => {});
-                    }
-                    setDownloadPercent(100);
-                    setUpdateMessage("下载完成，正在打开系统安装界面…");
-                    setUpdateDownloading(false);
-                    setUpdateInstalling(true);
-                    try {
-                      await appUpdater.installApk();
-                    } catch {
-                      setUpdateMessage("未授予安装权限或无法打开安装界面，请在系统设置中允许安装未知应用后重试");
-                    } finally {
-                      updateBusy.current = false;
-                      setUpdateInstalling(false);
-                      setUpdateDownloading(false);
-                    }
-                  }}
+                  onClick={() => void installRelease(latestRelease.url)}
                   className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-60"
                 >
                   <Download size={16} aria-hidden />{updateDownloading ? "正在下载…" : updateInstalling ? "等待安装授权…" : "下载更新"}
                 </button>
-                {updateDownloading ? (
-                  <div className="mt-3" aria-live="polite">
-                    <div className="h-2 overflow-hidden rounded-full bg-[var(--border)]">
-                      <div
-                        className="h-full rounded-full bg-[var(--accent)] transition-[width]"
-                        style={{ width: `${downloadPercent ?? 8}%` }}
-                      />
-                    </div>
-                    <p className="mt-1 text-xs text-[var(--dim)]">
-                      {downloadPercent === null ? "正在下载…" : `下载进度 ${downloadPercent}%`}
-                    </p>
-                  </div>
-                ) : null}
               </div>
             ) : null}
           </>

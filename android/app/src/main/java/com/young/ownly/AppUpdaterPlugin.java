@@ -27,6 +27,10 @@ public class AppUpdaterPlugin extends Plugin {
     public void getChannel(PluginCall call) {
         JSObject result = new JSObject();
         result.put("channel", getContext().getPackageName().endsWith(".test") ? "test" : "official");
+        try {
+            String id = getContext().getPackageName();
+            result.put("version", getContext().getPackageManager().getPackageInfo(id, 0).versionName);
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
         call.resolve(result);
     }
 
