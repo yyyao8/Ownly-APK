@@ -103,7 +103,22 @@ for(const [db,name] of [[dbA,"A"],[dbB,"B"]]){
  const rows=(await db.query("select owner_id from ownly_sync.versions")).rows;
  assert.equal(rows.length,name==="A"?1:2);
  assert.ok(rows.every(row=>row.owner_id===(name==="A"?a:b)));
- await db.close();
+ await db.exec("set role service_role");
+ const [who,r]=name==="A"?[a,ra]:[b,rb];
+ for(let n=rows.length;n<5;n++)await call(who,upload(r,n,n+10));
+ await db.exec("reset role");
+ for(let i=0;i<2;i++)await db.exec(sql("retain-three"));
+ const retained=async()=>assert.deepEqual((await db.query("select revision from ownly_sync.versions order by revision")).rows.map(x=>x.revision),[3,4,5]);
+ await retained();
+ await db.exec("set role service_role");
+ await call(who,upload(r,5,16));
+ await call(who,upload(r,5,16));
+ await call(who,upload(r,5,17),409);
+ await call(who,upload(r,2,12),409);
+ await call(who,{...read(r),base:3},403);
+ for(let n=4;n<=6;n++)assert.equal((await call(who,{...read(r),base:n})).revision,n);
+
 }
+await dbA.close();await dbB.close();
 assert.equal(bad,0);
 console.log("Two PostgreSQL instances + simulated transport: hook, verified route, denial, isolation, retry, conflict, history passed");

@@ -68,7 +68,6 @@ export function Login({enter,local}:{enter:(session:Session)=>void;local?:()=>vo
                 return;
               }
               const signingIn = login(email,password.value,form.querySelector<HTMLInputElement>("#remember")?.checked);
-              password.value = "";
               const session=await signingIn;
               form.reset();
               enter(session);

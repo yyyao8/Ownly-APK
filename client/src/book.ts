@@ -33,7 +33,7 @@ export async function digest(payload:string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
     n=>n.toString(16).padStart(2,"0")).join("");
 }
-export type State={seq:number; book:DbData; base:number; synced:string; dirty:boolean; backups:number[]};
+export type State={seq:number; book:DbData; base:number; synced:string; dirty:boolean; backupTime?:{id:number;at:string}; backups:number[]};
 export function storeFor(session:Session){
   // No changes to the original database or widget receipts.
   const name="ownly-account-v1-"+session.owner+"-"+session.ledger;
@@ -55,7 +55,26 @@ export function storeFor(session:Session){
   async function read(){
     const result=await tx<State>((s,done)=>{
       const q=s.get("current");
-      q.onsuccess=()=>done(q.result??{seq:0,book:empty(),base:0,synced:"",dirty:false,backups:[]});
+      q.onsuccess=()=>{
+        const current:State=q.result??{seq:0,book:empty(),base:0,synced:"",dirty:false,backups:[]};
+        if(!current.backups.length||current.backups.length===1&&current.backupTime?.id===current.backups[0]){done(current);return}
+        // Older clients kept newest first. Only prune after validating a survivor.
+        encode(current.book);
+        const scan=(index:number)=>{
+          const id=current.backups[index];
+          if(id===undefined){done({...current,backups:[]});return}
+          const candidate=s.get("backup-"+id);
+          candidate.onsuccess=()=>{
+            try{encode(candidate.result)}catch{scan(index+1);return}
+            if(current.backups.length===1){done(current);return}
+            for(const other of current.backups)if(other!==id)s.delete("backup-"+other);
+            current.backups=[id];
+            s.put(current,"current");
+            done(current);
+          };
+        };
+        scan(0);
+      };
     });
     requireValid(Number.isSafeInteger(result.seq)&&result.seq>=0&&Number.isSafeInteger(result.base)&&result.base>=0);
     encode(result.book);
@@ -70,7 +89,9 @@ export function storeFor(session:Session){
         if((q.result?.seq??0)!==current.seq){s.transaction.abort();return}
         if(backup){
           s.add(current.book,"backup-"+current.seq);
-          next.backups=[current.seq,...current.backups];
+          for(const id of current.backups)s.delete("backup-"+id);
+          next.backups=[current.seq];
+          next.backupTime={id:current.seq,at:new Date().toISOString()};
         }
         s.put(next,"current");done(next);
       };
@@ -91,7 +112,14 @@ export function summary(book:DbData){
     Object.values(book).reduce((s,rows)=>s+rows.length,0)+" 行 · 余额 ¥"+balance.toFixed(2);
 }
 export async function remote(session:Session,revision:number|null=null){
-  return check(await session.request({action:"read",base:revision}),revision);
+  try{return await check(await session.request({action:"read",base:revision}),revision)}
+  catch(error){
+    if(revision!==null){
+      const latest=await check(await session.request({action:"read",base:null}),null);
+      if(revision<=latest.head-3)throw new SyncError("该云端备份已过期，请重新检查并同步。");
+    }
+    throw error;
+  }
 }
 async function check(data:Record<string,unknown>,expected:number|null){
   const head=Number(data.head);
@@ -132,6 +160,7 @@ export async function push(session:Session,store:Store,state:State,review:Remote
 }
 export async function pull(session:Session,store:Store,state:State,review:Remote){
   const now=await remote(session);
+  if(review.revision<=now.head-3)throw new SyncError("该云端备份已过期，请重新检查并同步。");
   requireValid(review.head===now.head && review.revision>0);
   const selected=review.revision===now.head?now:await remote(session,review.revision);
   requireValid(selected.hash===review.hash);

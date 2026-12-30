@@ -56,6 +56,12 @@ const pulled=await pull(session,s,local,current);
 assert.equal(pulled.book.records!.length,0);
 assert.equal((await s.backup(pulled.backups[0]!)).records!.length,3);
 const recovered=await s.save(pulled,{book:await s.backup(pulled.backups[0]!),dirty:true},true);
+assert.equal(recovered.backups.length,1);
+assert.equal(recovered.backupTime?.id,pulled.seq);
+await assert.rejects(s.backup(pulled.backups[0]!));
+assert.equal((await s.backup(pulled.seq)).records!.length,0);
+await assert.rejects(s.save(pulled,{dirty:true},true));
+assert.equal((await s.backup(pulled.seq)).records!.length,0);
 await push(session,s,recovered,current);
 await editor.deleteRecord({id:"b"});
 await push(session,s,await s.read(),await remote(session));
@@ -64,6 +70,23 @@ assert.equal((await remote(session,1)).book.records!.length,1);
 versions[0].payload+=" ";
 await assert.rejects(remote(session,1));
 assert.throws(()=>encode({...copy,records:[...copy.records!,...copy.records!]}));
+// Legacy v1.1.2 data: skip an unusable newest entry without inventing a timestamp.
+const previous=await s.read();
+await new Promise<void>((resolve,reject)=>{
+ const req=indexedDB.open("ownly-account-v1-"+session.owner+"-"+session.ledger);
+ req.onsuccess=()=>{
+   const db=req.result,tx=db.transaction("book","readwrite"),table=tx.objectStore("book");
+   table.put({...previous,backupTime:undefined,backups:[previous.seq-1,previous.seq-2,...previous.backups]},"current");
+   table.put({},"backup-"+(previous.seq-1));
+   table.put(copy,"backup-"+(previous.seq-2));
+   tx.oncomplete=()=>{db.close();resolve()};tx.onabort=()=>reject(tx.error);
+ };
+});
+const cleaned=await s.read();
+assert.deepEqual(cleaned.backups,[previous.seq-2]);
+assert.equal(cleaned.backupTime,undefined);
+assert.deepEqual(await s.backup(previous.seq-2),copy);
+await assert.rejects(s.backup(previous.backups[0]!));
 assert.deepEqual(await readTables(),old);
 assert.equal(native,0);
 console.log("Local-first sync, copy, receipts, offline edits, CAS, backup restore, deletions, isolation passed");

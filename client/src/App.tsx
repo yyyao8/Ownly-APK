@@ -1,4 +1,4 @@
-import { SyncPanel, useBook } from "./Sync";
+import { ProfileAccount, SyncPanel, useBook } from "./Sync";
 import { bundledPair, normalTest, refreshPair, type Release } from "./packageChannels";
 import { requestRelease } from "./releaseRequest";
 import { useMonthPlaceholder } from "./monthPlaceholder";
@@ -73,7 +73,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.2";
+const APP_VERSION = "1.1.3";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -1662,7 +1662,7 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
       <section className="rounded-3xl bg-[#edf7fa] px-4 py-5 text-[#193447]">
         <p className="text-sm">点击桌面卡片选择余额账户，点眼睛隐藏金额，点加号直接记账。本月收支统计全部账户。</p>
         <div className="mt-4 flex justify-center gap-2">
-          {["纯白背景","完全透明"].map((name,i) => (
+          {["纯白背景","透明玻璃"].map((name,i) => (
             <button key={name} aria-pressed={transparent === !!i} onClick={() => setTransparent(!!i)}
               className="rounded-full px-4 py-2 text-sm bg-white aria-pressed:bg-[#8de0da]">{name}</button>
           ))}
@@ -1890,6 +1890,7 @@ function MineInfoPage({
       <section aria-label={config.title} className="glass rounded-[var(--radius)] p-5">
         {page === "profile" ? (
           <>
+            <ProfileAccount />
             <p className={noteClass}>
               账户、偏好与数据都在「我的」下面的分组里管理：账户和分类在第一组，数据同步、备份、导入导出都在第二组的「数据管理」里，提醒和关于在第三组。
             </p>
@@ -2154,8 +2155,9 @@ function DataManagePage({
           iconClassName="bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
           title="备份与恢复"
         >
+          <div id="account-backup" />
           <p className="text-sm leading-relaxed text-[var(--dim)]">
-            账号账本可在上方查看云端旧版本。下载替换前自动保留本机副本。原本地账本保持独立。
+            可在上方检查同步并查看最近两份云端历史。每个账号仅保留一份本机备份，下载或恢复时用替换前的账本更新。原本地账本保持独立。
             <br />
             卸载应用或清除应用数据会移除本地账本。
           </p>
@@ -7928,10 +7930,10 @@ function BottomNav({
 }
 
 export function App() {
-  const {api,account,switchTo} = useBook();
+  const {api,account} = useBook();
   const queryClient = useQueryClient();
   const [syncNote, setSyncNote] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabId>(account?"mine":"overview");
+  const [tab, setTab] = useState<TabId>("overview");
   // 隐藏显示各自独立：总览五项（净资产、近月收入、分期欠款、
   // 资产概览、本月收支金额）+ 账户两项（净资产、资金账户）。
   // 进入账本时按
@@ -7986,7 +7988,7 @@ export function App() {
     | MineInfoPageId
     | AccountCardId
     | null
-  >(account?"data":null);
+  >(null);
   // 分类占比二级页跟随支出统计卡当前选的周/月/年，点树状图时带过来。
   const [categorySharePeriod, setCategorySharePeriod] =
     useState<StatsPeriod>("month");
@@ -8650,7 +8652,7 @@ export function App() {
                       Icon={Database}
                       iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
                       title="数据管理"
-                      description={account?"账号账本 · 核对并同步":"登录或注册 · 数据同步"}
+                      description={account?"账号账本 · 核对并同步":"仅本机保存"}
                       ariaLabel="数据管理，查看数据同步、备份与恢复、导入导出"
                       onClick={() => openSubPage("data")}
                     />
@@ -8674,7 +8676,7 @@ export function App() {
                     />
                   </MineGroupCard>
                   <p className="shrink-0 px-2 text-center text-[11px] leading-snug text-[var(--dim)]">
-                    {account?"账号账本 · 手动同步 · 桌面仍使用原本地账本":<>原本地账本 · <button className="text-sm font-medium text-[var(--accent)]" onClick={()=>switchTo()}>登录或注册</button></>}
+                    {account?"账号账本 · 手动同步 · 桌面仍使用原本地账本":"原本地账本 · 仅本机保存"}
                   </p>
                 </div>
               ) : null}

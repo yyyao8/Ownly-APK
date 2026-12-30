@@ -32,7 +32,7 @@ public class WidgetConfigActivity extends Activity {
         RadioGroup background = new RadioGroup(this);
         background.setOrientation(RadioGroup.HORIZONTAL);
         addChoice(background,"纯白背景","white");
-        addChoice(background,"完全透明","transparent");
+        addChoice(background,"透明玻璃","transparent");
         RadioButton transparent=(RadioButton)background.getChildAt(1);
         boolean clear=getSharedPreferences(WidgetPlugin.PREFS,0).getBoolean("clear_"+id,false);
         background.check(background.getChildAt(clear?1:0).getId());

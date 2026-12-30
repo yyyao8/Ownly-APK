@@ -14,7 +14,7 @@ Object.assign(w,{indexedDB,TextEncoder,TextDecoder,ResizeObserver:class {observe
 const wait=(ms=100)=>new Promise(r=>setTimeout(r,ms));
 const email="tester@example.invalid",owner=randomUUID(),ledger=randomUUID(),token=randomUUID();
 const code=String(Math.floor(Math.random()*1000000)).padStart(6,"0");
-const installed=rollback?"1.1.1-test":"1.1.2-test";
+const installed=rollback?"1.1.2-test":"1.1.3-test";
 let invalidOwner=false,offline=false,saved,refresh=randomUUID();const downloads=[];
 w.androidBridge={};
 w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['load','save','clear'].map(name=>({name,rtype:'promise'}))},{name:"App",methods:[{name:"addListener"},{name:"removeListener",rtype:"promise"}]},{name:"AppUpdater",methods:["addListener","removeListener","getChannel","downloadApk","installApk"].map(name=>({name,rtype:"promise"}))}],
@@ -28,10 +28,10 @@ w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['
  }};
 const state={owner,ledger,site:"B"};
 const base="https://github.com/yyyao8/Ownly-APK/releases/download/";
-const pair="rollback-v1.1.2-prev1.1.1-r1-c17";
+const pair="rollback-v1.1.3-prev1.1.2-r1-c18";
 const release=(tag,name)=>({tag_name:tag,prerelease:true,assets:[{name,state:"uploaded",size:10,browser_download_url:base+tag+"/"+name}]});
-const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.1-test.apk"),
- release("v1.1.2-test","Ownly-v1.1.2-test.apk"),release("v1.1.1-test","Ownly-v1.1.1-test.apk")];
+const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.2-test.apk"),
+ release("v1.1.3-test","Ownly-v1.1.3-test.apk"),release("v1.1.2-test","Ownly-v1.1.2-test.apk")];
 let writes=0,bad=0,reads=0,version;
 const response=data=>new Response(JSON.stringify(data));
 w.fetch=async(url,opts)=>{
@@ -47,6 +47,7 @@ w.fetch=async(url,opts)=>{
  }
  if(u.pathname==="/auth/v1/signup")return response({id:owner});
  if(u.pathname==="/auth/v1/verify"||u.pathname==="/auth/v1/token"){
+   if(u.pathname.endsWith("token"))await wait(95);
    if(data.email!==email||u.pathname.endsWith("verify")&&data.token!==code)bad++;
    return response({user:{id:owner,email,email_confirmed_at:"today"},access_token:token,refresh_token:refresh});
  }
@@ -73,17 +74,26 @@ const click=async s=>{for(let i=0;i<40&&!button(s);i++)await wait();assert.ok(bu
 const set=(q,value)=>{const el=doc.querySelector(q);Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,"value").set.call(el,value);el.dispatchEvent(new w.Event("input",{bubbles:true}))};
 if(!rollback){
  await wait(300);assert.equal(button("打开我的栏目"),undefined);
- await click("仅本地使用");await click("打开我的栏目");await click("登录或注册");await click("注册");
+ await click("仅本地使用");await click("打开我的栏目");await click("个人与设置");await click("登录或注册");await click("注册");
  const pw=randomUUID();set("#auth-email",email);set("#auth-password",pw);set("#auth-repeat",pw);
  await click("发送验证码");set("#auth-code",code);await click("验证邮箱");
- set("#auth-password",pw);await click("登录");
+ assert.equal(doc.querySelector("#auth-email").value,email);
+ const field=doc.querySelector("#auth-password");
+ assert.equal(field.value,"");set("#auth-password",pw);button("登录").click();await wait(30);
+ assert.ok(field.type==="password"&&field.value===pw&&field.disabled);
+ await wait(500);assert.equal(field.value,"");
+ assert.ok(!button("检查并同步")&&button("打开我的栏目"));
+ await click("打开我的栏目");await click("数据管理");
  assert.equal(saved,undefined);assert.equal(reads+writes,0);
  await click("检查并同步");assert.equal(writes,0);
  await click("核对原本地账本并迁移");assert.equal(writes,0);
  const label="确认复制原本地账本到此账号并上传";
  assert.equal(button(label).disabled,true);set("[placeholder='输入当前邮箱确认上传']",email);
  await wait();await click(label);assert.equal(writes,1);
- assert.match(doc.body.textContent,/已核对版本/);
+ assert.match(doc.body.textContent,/已核对云端账本/);
+ await click("检查并同步");await click("下载并替换本机账号账本");await click("确认下载并替换本机账号账本");
+ const backup=doc.querySelector("#account-backup button");assert.match(backup.textContent,/核对本机备份 · \d{4}/);backup.click();await wait();await click("确认恢复这份本机备份");
+ await click("返回我的");await wait(300);await click("个人与设置");
  await click("退出账号，返回登录页");
  assert.equal(button("打开我的栏目"),undefined);
  set("#auth-email",email);set("#auth-password",pw);doc.querySelector("#remember").click();
@@ -95,7 +105,7 @@ if(!rollback){
    doc.getElementById("newroot").setAttribute("data-generated-space-root","");
    const next=make(readdirSync(path).find(n=>/^index-.*js$/.test(n)));await next.link(()=>{});await next.evaluate();await wait(550);
  };
- await restart();assert.ok(saved!==previous&&doc.body.textContent.includes(email));
+ await restart();assert.ok(!button("检查并同步"));await click("打开我的栏目");await click("个人与设置");assert.ok(saved!==previous&&doc.body.textContent.includes(email));
  await click("退出账号，返回登录页");assert.equal(saved,undefined);
  await restart();assert.ok(button("登录"));assert.equal(button("打开我的栏目"),undefined);
  saved=previous;await restart();assert.ok(button("登录"));assert.equal(saved,undefined);
@@ -104,16 +114,16 @@ if(!rollback){
  saved=JSON.stringify({owner,refresh});offline=true;await restart();assert.ok(button("登录"));
  await click("仅本地使用");offline=false;
  assert.ok(!doc.body.textContent.includes(email));
-}
+}else await click("仅本地使用");
 await click("打开我的栏目");await click("关于 Ownly");await click("检查更新");
 assert.ok(doc.body.textContent.includes("暂无安装包"));
 if(rollback){
  await click("下载更新");
- assert.equal(downloads[0],base+"v1.1.2-test/Ownly-v1.1.2-test.apk");
+ assert.equal(downloads[0],base+"v1.1.3-test/Ownly-v1.1.3-test.apk");
 }else{
  const target=[...doc.querySelectorAll("button")].find(b=>b.textContent.includes("本地回退包"));
  target.click();await wait();
- assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.1-test.apk");
+ assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.2-test.apk");
 }
 assert.equal(bad,0);
 console.log("Release UI passed",installed,rollback?"normal upgrade":"registration, manual copy, logout and rollback");

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { api, createApi, serialize } from "./api";
@@ -52,10 +53,26 @@ function BooksInstance({session,children,change}:{session?:Session;children:Reac
 }
 const primary="w-full rounded-full bg-[var(--accent)] px-4 py-3 text-sm font-medium text-[var(--on-accent)] disabled:opacity-50";
 const secondary="w-full rounded-2xl bg-[var(--accent-soft)] px-4 py-3 text-sm font-semibold text-[var(--accent)] disabled:opacity-50";
+function dateLabel(value?:string){
+  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString("zh-CN",{hour12:false}) : "时间未知（旧备份）";
+}
 export function SyncPanel(){
+  const {account}=useBook();
+  return account?<Account {...account}/>:<p className="pb-4 text-sm">仅本机保存。登录或注册请前往「个人与设置」。</p>;
+}
+export function ProfileAccount(){
   const {account,switchTo}=useBook();
   const [open,setOpen]=useState(false);
-  if(account)return <Account {...account}/>;
+  const [error,setError]=useState("");
+  if(account)return <div className="space-y-3 pb-4 text-sm">
+    <p className="break-all">当前账号 · {account.session.email}</p>
+    <button className={secondary} disabled={open} onClick={async()=>{
+      setOpen(true);
+      try{await serialize(async()=>{await account.session.logout();switchTo()})}
+      catch{setError("退出失败，请重试。");setOpen(false)}
+    }}>退出账号，返回登录页</button>
+    {error}
+  </div>;
   return <div className="space-y-3 pb-4">
     <p className="text-sm">当前使用原本地账本 · 仅本机保存</p>
     <button className={secondary} onClick={()=>setOpen(!open)}>{open?"取消":"登录或注册"}</button>
@@ -65,7 +82,8 @@ export function SyncPanel(){
 type Review={state:State;cloud:Remote;source?:DbData;backup?:DbData};
 type Intent="copy"|"upload"|"download"|"restore";
 function Account({session,store}:{session:Session;store:Store}){
-  const {switchTo}=useBook();
+  const [slot,setSlot]=useState<HTMLElement|null>(null);
+  useEffect(()=>setSlot(document.getElementById("account-backup")),[]);
   const client=useQueryClient();
   const [state,setState]=useState<State>();
   const [review,setReview]=useState<Review>();
@@ -99,7 +117,7 @@ function Account({session,store}:{session:Session;store:Store}){
         next==="download"?await pull(session,store,current,cloud):
         await push(session,store,current,cloud,next==="copy"?source:undefined);
       setState(updated);setReview(undefined);setIntent(undefined);
-      setMessage(updated.dirty?"已恢复到本机账号账本，尚未上传。":"操作完成，已核对版本 "+updated.base+"。");
+      setMessage(updated.dirty?"已恢复到本机账号账本，尚未上传。":"操作完成，已核对云端账本。");
       void client.invalidateQueries({queryKey:["finance-snapshot"]});
     });
   }
@@ -107,15 +125,14 @@ function Account({session,store}:{session:Session;store:Store}){
   return <div className="space-y-3 pb-4 text-sm leading-relaxed">
     <p className="break-all font-semibold">{session.email} · {session.site} 库</p>
     <p>仅手动同步。桌面小组件仍使用原本地账本。退出后本机账号副本保留，重新登录同一账号可见。</p>
-    {state&&<p>本机账号账本 · {state.dirty?"有待同步更改":state.base?"上次同步版本 "+state.base:"尚未同步"}<br/>{summary(state.book)}</p>}
+    {state&&<p>本机账号账本 · {state.dirty?"有待同步更改":state.base?"已同步":"尚未同步"}<br/>{summary(state.book)}</p>}
     <button className={primary} disabled={busy} onClick={()=>inspect()}>检查并同步</button>
-    {review&&<div className="space-y-3 rounded-2xl bg-[var(--surface-alt)] p-3">
-      {!review.backup&&<p>云端版本 {review.cloud.revision} / {review.cloud.head} · {review.cloud.saved&&new Date(review.cloud.saved).toLocaleString()}<br/>{summary(review.cloud.book)}</p>}
+    {review&&!review.backup&&<div className="space-y-3 rounded-2xl bg-[var(--surface-alt)] p-3">
+      {!review.backup&&<p>{!review.cloud.head?"云端暂无账本":(review.cloud.revision===review.cloud.head?"云端当前":"云端历史")+" · "+dateLabel(review.cloud.saved)}<br/>{summary(review.cloud.book)}</p>}
       {review.cloud.head!==review.state.base&&<p className="text-[var(--clay)]">云端与本机基准不同，请核对后选择保留哪份。不会自动合并。</p>}
       {review.source&&<p>待复制的原本地账本<br/>{summary(review.source)}<br/>只复制已入账数据，原账本不变，后续独立记账。</p>}
-      {review.backup&&<p>本机备份 · {summary(review.backup)}</p>}
       {intent?<div className="space-y-2">
-        <p>{labels[intent]}。云端保留旧版本，替换本机前保存副本。请再次核对账号和数据。</p>
+        <p>{labels[intent]}。云端最多保留两份历史，替换本机前更新唯一备份。请再次核对账号和数据。</p>
         {(intent==="copy"||intent==="upload")&&<input className="w-full rounded-lg border border-[var(--border)] bg-white/70 p-2"
           type="email" autoComplete="off" placeholder="输入当前邮箱确认上传" value={confirm} onChange={e=>setConfirm(e.target.value)}/>}
         <button className={primary} disabled={busy||((intent==="copy"||intent==="upload")&&confirm.trim()!==session.email)}
@@ -126,17 +143,25 @@ function Account({session,store}:{session:Session;store:Store}){
           onClick={()=>void run(async()=>{setReview({...review,source:await original()});setIntent("copy")})}>核对原本地账本并迁移</button>}
         {review.cloud.revision===review.cloud.head&&review.state.dirty&&<button disabled={busy} className={secondary} onClick={()=>act("upload")}>{labels.upload}</button>}
         {review.cloud.revision>0&&<button disabled={busy} className={secondary} onClick={()=>act("download")}>{labels.download}</button>}
-        {review.cloud.revision>1&&<button disabled={busy} className={secondary} onClick={()=>inspect(review.cloud.revision-1)}>查看上一版本</button>}
+        {review.cloud.revision>Math.max(1,review.cloud.head-2)&&<button disabled={busy} className={secondary} onClick={()=>inspect(review.cloud.revision-1)}>查看更早的备份</button>}
       </>}
     </div>}
-    {!intent&&state?.backups.map(id=><button className={secondary} key={id} disabled={busy} onClick={()=>void run(async()=>{
-      const current=await store.read();
-      setReview({state:current,backup:await store.backup(id),cloud:{head:current.base,revision:current.base,book:current.book,hash:"",saved:""}});
-      setIntent("restore");
-    })}>核对本机备份 #{id}</button>)}
     <p role="status">{busy?"正在核对…":message}</p>
-    <button className={secondary} disabled={busy} onClick={()=>{
-      void run(async()=>{await session.logout();switchTo()});
-    }}>退出账号，返回登录页</button>
+    {slot&&createPortal(<div className="space-y-3 pb-3 text-sm">
+      {!state?.backups.length&&<p>暂无本机备份</p>}
+      {state?.backups.map(id=><button className={secondary} key={id} disabled={busy} onClick={()=>void run(async()=>{
+        const current=await store.read();
+        if(current.backups[0]!==id)throw new SyncError("备份已更新，请重新核对。");
+        setReview({state:current,backup:await store.backup(id),cloud:{head:current.base,revision:current.base,book:current.book,hash:"",saved:""}});
+        setIntent("restore");
+      })}>核对本机备份 · {dateLabel(state.backupTime?.id===id?state.backupTime.at:undefined)}</button>)}
+      {review?.backup&&<div className="space-y-2">
+        <p>{session.email} · {summary(review.backup)}</p>
+        <p>恢复后，当前账号账本将成为唯一的本机备份。</p>
+        <button disabled={busy} className={primary} onClick={()=>act("restore")}>确认恢复这份本机备份</button>
+        <button disabled={busy} className={secondary} onClick={()=>{setIntent(undefined);setReview(undefined)}}>取消</button>
+      </div>}
+      <p role="status">{message}</p>
+    </div>,slot)}
   </div>;
 }
