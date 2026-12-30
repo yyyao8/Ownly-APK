@@ -6,7 +6,7 @@ export type Release = {
   assets?: { name?: string; browser_download_url?: string; state?: string; size?: number }[];
 };
 const base = "https://github.com/yyyao8/Ownly-APK/releases/download/";
-const marker = /^switch-v(\d+\.\d+\.\d+)-prev(\d+\.\d+\.\d+)-r([1-9]\d*)-c([1-9]\d*)$/;
+const marker = /^rollback-v(\d+\.\d+\.\d+)-prev(\d+\.\d+\.\d+)-r([1-9]\d*)-c([1-9]\d*)$/;
 
 export function normalTest(releases: Release[]) {
   return releases.find(r => r?.prerelease && !r.draft && /^v\d+\.\d+\.\d+-test$/.test(r.tag_name ?? ""));
@@ -15,16 +15,16 @@ export function normalTest(releases: Release[]) {
 function pair(tag: string) {
   const match = marker.exec(tag);
   if (!match || !Number.isSafeInteger(Number(match[4])) || !Number.isSafeInteger(Number(match[3]))) return;
-  const packages = (["cloud", "local"] as const).map(kind => {
-    const version = kind === "cloud" ? `${match[1]}-cloud.${match[3]}-test` : `${match[2]}-test`;
+  const packages = (["local"] as const).map(kind => {
+    const version = `${match[2]}-test`;
     const file = `Ownly-${kind}-v${version}.apk`;
-    return { name: kind === "cloud" ? "云端实验包" : "本地回退包", version, file, url: base + tag + "/" + file };
+    return { name: "本地回退包", version, file, url: base + tag + "/" + file };
   });
   return { tag, normal: match[1]!, previous: match[2]!, code: Number(match[4]), revision: Number(match[3]), packages };
 }
 
-// The release job verifies both APKs before publishing this initial pair.
-// A single metadata read must confirm both assets before replacing either.
+// The release job verifies the rollback APK before publishing this initial pair.
+// A single metadata read must confirm the rollback asset.
 export const bundledPair = pair(switchTag)!;
 export function refreshPair(releases: Release[], current = bundledPair) {
   const pairs = releases.flatMap(release => {

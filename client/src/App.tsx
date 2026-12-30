@@ -1,3 +1,4 @@
+import { SyncPanel, useBook } from "./Sync";
 import { bundledPair, normalTest, refreshPair, type Release } from "./packageChannels";
 import { requestRelease } from "./releaseRequest";
 import { useMonthPlaceholder } from "./monthPlaceholder";
@@ -72,7 +73,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.1.1";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -167,6 +168,7 @@ type EditRow = {
 };
 
 function useFinanceEdit(onDone: (message: string) => void) {
+  const {api} = useBook();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (rows: EditRow[]) => await api.upsertFinanceRows({ rows }),
@@ -1840,7 +1842,7 @@ function MineInfoPage({
           confirmedPair = next;
           setSwitchPair(next);
         } else {
-          setPairWarning("未确认新的切换包，保留上次版本。");
+          setPairWarning("未确认新的回退包，保留上次版本。");
         }
       }
       const release = target === "test"
@@ -1990,6 +1992,9 @@ function MineInfoPage({
             ) : null}
             {channel === "test" && (
               <div className="mt-3 space-y-2">
+                <button type="button" disabled className="flex w-full justify-between rounded-2xl bg-[var(--surface-alt)] px-4 py-3 text-sm text-[var(--dim)]">
+                  <span>云端实验包</span><span>暂无安装包</span>
+                </button>
                 {switchPair.packages.map(pkg => (
                   <button
                     key={pkg.file}
@@ -2108,6 +2113,7 @@ function DataManagePage({
           iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
           title="数据同步"
         >
+          <SyncPanel />
           <p className="text-sm leading-relaxed text-[var(--dim)]">
             数据保存在手机本地，这里改动后会立即保存。
             <br />
@@ -2149,7 +2155,7 @@ function DataManagePage({
           title="备份与恢复"
         >
           <p className="text-sm leading-relaxed text-[var(--dim)]">
-            备份本地数据、从备份恢复，功能之后再做。
+            账号账本可在上方查看云端旧版本。下载替换前自动保留本机副本。原本地账本保持独立。
             <br />
             卸载应用或清除应用数据会移除本地账本。
           </p>
@@ -5505,6 +5511,7 @@ function RecordEditForm({
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const {api} = useBook();
   const queryClient = useQueryClient();
   const accounts = activeAccounts(snapshot);
   const [type, setType] = useState<RecordType>(
@@ -7921,9 +7928,10 @@ function BottomNav({
 }
 
 export function App() {
+  const {api,account} = useBook();
   const queryClient = useQueryClient();
   const [syncNote, setSyncNote] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabId>("overview");
+  const [tab, setTab] = useState<TabId>(account?"mine":"overview");
   // 隐藏显示各自独立：总览五项（净资产、近月收入、分期欠款、
   // 资产概览、本月收支金额）+ 账户两项（净资产、资金账户）。
   // 进入账本时按
@@ -7978,7 +7986,7 @@ export function App() {
     | MineInfoPageId
     | AccountCardId
     | null
-  >(null);
+  >(account?"data":null);
   // 分类占比二级页跟随支出统计卡当前选的周/月/年，点树状图时带过来。
   const [categorySharePeriod, setCategorySharePeriod] =
     useState<StatsPeriod>("month");
@@ -8142,6 +8150,7 @@ export function App() {
             <h1 className="font-[family-name:var(--font-ledger)] text-lg font-semibold text-[var(--text)]">
               {TABS.find((item) => item.id === tab)?.label}
             </h1>
+            {account&&<button className="ml-auto max-w-[65%] truncate text-xs text-[var(--accent)]" onClick={()=>openSubPage("data")}>{account.session.email} · 手动同步</button>}
           </div>
         </header>
       ) : null}
@@ -8627,21 +8636,21 @@ export function App() {
                       ariaLabel="隐藏显示，管理各卡片金额默认状态"
                       onClick={() => openSubPage("visibility")}
                     />
-                    <MineEntryRow
+                    {!account&&<MineEntryRow
                       Icon={LayoutGrid}
                       iconClassName="bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
                       title="小组件预览"
                       description="查看桌面小组件样式与效果"
                       ariaLabel="小组件预览，查看桌面小组件样子"
                       onClick={() => openSubPage("widget")}
-                    />
+                    />}
                   </MineGroupCard>
                   <MineGroupCard label="数据管理" grow={1}>
                     <MineEntryRow
                       Icon={Database}
                       iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
                       title="数据管理"
-                      description="数据同步、备份与恢复、导入导出"
+                      description={account?"账号账本 · 核对并同步":"登录或注册 · 数据同步"}
                       ariaLabel="数据管理，查看数据同步、备份与恢复、导入导出"
                       onClick={() => openSubPage("data")}
                     />
@@ -8665,7 +8674,7 @@ export function App() {
                     />
                   </MineGroupCard>
                   <p className="shrink-0 px-2 text-center text-[11px] leading-snug text-[var(--dim)]">
-                    账本和设置保存在这台手机上；目前不提供云端同步或自动备份。
+                    {account?"账号账本 · 手动同步 · 桌面仍使用原本地账本":"原本地账本 · 可在数据管理登录或注册"}
                   </p>
                 </div>
               ) : null}

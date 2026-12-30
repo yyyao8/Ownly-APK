@@ -1,2 +1,1 @@
-// Initial offline fallback for this build. Online selection uses the Release feed.
-export const switchTag = "switch-v1.1.0-prev1.0.10-r1-c14";
+export const switchTag="rollback-v1.1.1-prev1.1.0-r1-c16";

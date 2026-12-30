@@ -1,29 +1,21 @@
 name: Ownly test APK
 on:
   push:
-    branches: [test]
-    paths:
-      - '.github/workflows/test-apk.yml'
-      - 'android/**'
-      - 'client/**'
-      - 'scripts/**'
+    branches: [ledger-sync-test, test]
 permissions:
   contents: read
-concurrency:
-  group: ownly-test-release
-  cancel-in-progress: false
 jobs:
-  beta:
-    if: github.ref == 'refs/heads/test' && !contains(github.event.head_commit.message, '[verify signed 14]')
+  verify:
+    if: github.ref == 'refs/heads/ledger-sync-test'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.5.0"
@@ -32,62 +24,71 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: bun install --frozen-lockfile
-      - name: Test update retries
+      - name: Ledger, retry and channel regression
         run: |
+          bun run typecheck
+          bun run test:local-data
           bun scripts/release-retry.ts
           bun scripts/package-channels.ts
+          bun scripts/sync/account.ts
           javac -d "$RUNNER_TEMP" android/app/src/main/java/com/young/ownly/ApkDownload.java scripts/ApkDownloadTest.java
           java -cp "$RUNNER_TEMP" com.young.ownly.ApkDownloadTest
-      - run: bun run typecheck && bun run test:local-data && bun run android:sync
-      - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
-      - name: Check the previous ordinary test base
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Test migrations, access control and concurrency
         run: |
-          set -euo pipefail
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease and (.draft|not)) | .tag_name' | grep -E '^v[0-9]+[.][0-9]+[.][0-9]+-test$' | sort -V | tail -1)
-          test "$previous" = v1.0.10-test
-          test "$(git rev-parse "$previous^{commit}")" = bd7681f7c2faeb20560f4ba847cc91b5ad20de5f
-          git diff --exit-code "$previous" HEAD -- client/src/localData.ts client/src/api.ts android/app/src/main/AndroidManifest.xml capacitor.config.ts
-          # Only updater controls differ from the previous local app in this release.
-          git diff --name-only "$previous" HEAD -- client android | grep -Ev '^(client/src/(App.tsx|packageChannels.ts|switchBuild.ts)|android/app/(build.gradle|src/main/java/com/young/ownly/AppUpdaterPlugin.java))$' > unexpected || true
-          test ! -s unexpected
-          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52726663173 --jq .head_sha)" = 83bb6526c9581fac9ed2e7742b67f04f73130094
-      - uses: actions/download-artifact@v4
-        with:
-          name: Ownly-cloud-v1.1.0-cloud.1-test
-          github-token: ${{ github.token }}
-          run-id: 52726663173
-      - name: Sign beta only
+          mkdir -p "$RUNNER_TEMP/suite"
+          cp scripts/sync/*.mjs "$RUNNER_TEMP/suite/"
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/suite" jsdom@31.3.0 @electric-sql/pglite@0.6.4 fake-indexeddb@6.2.9
+          node "$RUNNER_TEMP/suite/server.mjs"
+      - name: Build ordinary beta and previous local version
+        run: |
+          test "$(git rev-parse 'v1.1.0-test^{commit}')" = b43b7b44fb791f5cb01615e0b774f1110688cc97
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          bun run android:sync
+          bash scripts/sync/rollback.sh
+      - name: Sign beta packages only
         env:
           KEYSTORE: ${{ secrets.OWNLY_KEYSTORE_B64 }}
           ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD: ${{ secrets.OWNLY_KEYSTORE_PASSWORD }}
-        working-directory: android
         run: |
-          set -eu
-          test -n "$KEYSTORE" && test -n "$ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD" || exit 1
-          trap 'rm -f app/ownly-release.p12' EXIT
+          set -euo pipefail
+          trap 'rm -f android/app/ownly-release.p12' EXIT
           umask 077
-          printf %s "$KEYSTORE" | base64 -d > app/ownly-release.p12
+          printf %s "$KEYSTORE" | base64 -d > android/app/ownly-release.p12
           unset KEYSTORE
-          ./gradlew --no-daemon -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleBetaRelease
-          cp app/build/outputs/apk/beta/release/*.apk ../Ownly-v1.1.0-test.apk
-          ./gradlew --no-daemon -POWNLY_KEYSTORE_FILE=ownly-release.p12 -PownlyLocalFallback=1.0.10 assembleBetaRelease
-          cp app/build/outputs/apk/beta/release/*.apk ../Ownly-local-v1.0.10-test.apk
-      - run: bash scripts/verify-switch.sh
+          (cd android && ./gradlew -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleBetaRelease)
+          cp android/app/build/outputs/apk/beta/release/*.apk Ownly-v1.1.1-test.apk
+          rm -rf android/app/src/main/assets/public
+          cp -R client/dist android/app/src/main/assets/public
+          (cd android && ./gradlew -POWNLY_KEYSTORE_FILE=ownly-release.p12 -PownlyLocalFallback=1.1.0 assembleBetaRelease)
+          cp android/app/build/outputs/apk/beta/release/*.apk Ownly-local-v1.1.0-test.apk
+          bash scripts/verify-switch.sh
+      - name: Test both signed entry bundles
+        run: |
+          unzip -q Ownly-v1.1.1-test.apk 'assets/public/*' -d "$RUNNER_TEMP/full"
+          unzip -q Ownly-local-v1.1.0-test.apk 'assets/public/*' -d "$RUNNER_TEMP/local"
+          BUNDLE_DIR="$RUNNER_TEMP/full/assets/public" node --experimental-vm-modules "$RUNNER_TEMP/suite/ui.mjs"
+          ROLLBACK=1 BUNDLE_DIR="$RUNNER_TEMP/local/assets/public" node --experimental-vm-modules "$RUNNER_TEMP/suite/ui.mjs"
+      - name: Verify repeated installs on Android 15
+        timeout-minutes: 12
+        run: |
+          base="https://github.com/yyyao8/Ownly-APK/releases/download"
+          curl -fLsS --retry 3 "$base/v1.1.0-test/Ownly-v1.1.0-test.apk" -o normal.apk
+          curl -fLsS --retry 3 "$base/lab-v1.1.2-prev1.1.0-r1-c15/Ownly-cloud-v1.1.2-cloud.1-test.apk" -o prior.apk
+          echo '610ee8098cdb543a05b8b5210066ec5475557a44548181b93bc7f83b78db3e52  normal.apk' | sha256sum -c -
+          echo '378ce814169a102e1e7f40381d5ad18458f4b1cfa37449752e84a880c2507bd5  prior.apk' | sha256sum -c -
+          bash scripts/check-switch-install.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: ownly-switch
+          name: verified-beta-16
           path: Ownly-*.apk
           if-no-files-found: error
-  verify:
-    needs: beta
-    if: always() && github.ref == 'refs/heads/test' && (needs.beta.result == 'success' || (needs.beta.result == 'skipped' && contains(github.event.head_commit.message, '[verify signed 14]')))
+          retention-days: 7
+  publish:
+    if: github.ref == 'refs/heads/test' && contains(github.event.head_commit.message, '[beta 1.1.1]')
     runs-on: ubuntu-latest
     permissions:
-      actions: read
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,35 +98,49 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: actions/download-artifact@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          name: ownly-switch
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.beta.result == 'skipped' && '52727046872' || github.run_id }}
-      - name: Ensure retry uses the original signed bytes and unchanged app sources
-        if: needs.beta.result == 'skipped'
+          bun-version: "1.5.0"
+      - name: Locate successful verification of exactly this commit
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          git diff --exit-code c7b483fab2c339f176bf64d1dfc1e3e811bdd9bb HEAD -- client android package.json vite.config.ts bun.lock
-          sha256sum -c <<'HASHES'
-          610ee8098cdb543a05b8b5210066ec5475557a44548181b93bc7f83b78db3e52  Ownly-v1.1.0-test.apk
-          e27fff4d1aff9a65ff28caf773d387884b0d6ccea2bd373f4607dfac1768add5  Ownly-local-v1.0.10-test.apk
-          5aa642de18ff6260e89b7c06253ca73b61145196908b31916d6442c751121363  Ownly-cloud-v1.1.0-cloud.1-test.apk
-          HASHES
-      - name: Verify repeated installs on a disposable Android 15 emulator
-        timeout-minutes: 12
-        run: |
-          curl -fLsS --retry 3 https://github.com/yyyao8/Ownly-APK/releases/download/v1.0.10-test/Ownly-v1.0.10-test.apk -o old.apk
-          echo '82ef68ebb0c9323a4a63fcbe111bb8bdc188fdaa8b27ec07e250a5e5db4e58c1  old.apk' | sha256sum -c -
-          bash scripts/check-switch-install.sh
-      - name: Publish paired switch APKs first, then ordinary beta
-        if: contains(github.event.head_commit.message, '[beta 1.1.0]')
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test-apk.yml/runs?branch=ledger-sync-test&head_sha=$GITHUB_SHA&status=success&event=push" --jq '.workflow_runs[0].id')
+          [[ "$run" =~ ^[0-9]+$ ]]
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-beta-16
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.prior.outputs.run }}
+      - name: Verify and publish only the two new prereleases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          bash scripts/verify-switch.sh
           test "$(gh api repos/$GITHUB_REPOSITORY/branches/test --jq .commit.sha)" = "$GITHUB_SHA"
-          pair=switch-v1.1.0-prev1.0.10-r1-c14
-          if gh release view "$pair" >/dev/null 2>&1 || gh release view v1.1.0-test >/dev/null 2>&1; then exit 1; fi
-          gh release create "$pair" Ownly-cloud-v1.1.0-cloud.1-test.apk Ownly-local-v1.0.10-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly 测试版切换包 · 第 1 组' --notes '云端实验包 v1.1.0-cloud.1-test（cloud-sync 83bb652）和本地回退包 v1.0.10-test（上一普通测试版功能，保留版本切换）。两个安装包的版本码均为 14，仅供测试版覆盖安装。'
-          gh release create v1.1.0-test Ownly-v1.1.0-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly v1.1.0-test' --notes '在我的 → 关于 Ownly 中直接下载云端实验包或本地回退包。检查更新同时刷新两个入口的完整版本号和下载地址。普通测试版不含云端登录。'
+          backup=rollback-v1.1.1-prev1.1.0-r1-c16
+          for tag in "$backup" v1.1.1-test; do
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
+          done
+          gh release create "$backup" Ownly-local-v1.1.0-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly 本地回退 v1.1.0-test · code 16' --notes '上一个普通测试版的本地功能。保留版本更新入口。仅打开原本地账本。账号副本留在手机中，重新升级并登录同一账号后可用。'
+          gh release create v1.1.1-test Ownly-v1.1.1-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly v1.1.1-test' --notes '在「我的 → 数据管理」登录、注册并手动同步独立的账号账本。原本地账本不会自动上传或替换，桌面小组件继续使用原本地账本。支持核对后复制到空账号、版本冲突提示及历史恢复。云端需先由管理员部署。普通测试版版本码 16，回退请使用本版提供的兼容包。'
+      - name: Public downloads and previous normal selector
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          curl -fsSL --retry 4 --retry-all-errors "$base/v1.1.1-test/Ownly-v1.1.1-test.apk" -o "$RUNNER_TEMP/new.apk"
+          curl -fsSL --retry 4 --retry-all-errors "$base/rollback-v1.1.1-prev1.1.0-r1-c16/Ownly-local-v1.1.0-test.apk" -o "$RUNNER_TEMP/old.apk"
+          cmp "$RUNNER_TEMP/new.apk" Ownly-v1.1.1-test.apk
+          cmp "$RUNNER_TEMP/old.apk" Ownly-local-v1.1.0-test.apk
+          mkdir -p previous
+          for f in packageChannels switchBuild; do git show "v1.1.0-test:client/src/$f.ts" > previous/$f.ts; done
+          for attempt in 1 2 3 4; do
+            curl -fsSL "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100&page=1" > feed.json
+            if bun -e 'import {normalTest} from "./previous/packageChannels";import {refreshPair} from "./client/src/packageChannels";import list from "./feed.json";const next=normalTest(list),pair=refreshPair(list);console.log(next?.tag_name,pair?.tag);if(next?.tag_name!=="v1.1.1-test"||pair?.code!==16)process.exit(1)'; then exit 0; fi
+            sleep 15
+          done
+          exit 1
