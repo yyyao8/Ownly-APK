@@ -13,15 +13,14 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import androidx.activity.result.ActivityResult;
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "AppUpdater")
 public class AppUpdaterPlugin extends Plugin {
+    private static final AtomicBoolean downloading = new AtomicBoolean();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @PluginMethod
@@ -39,50 +38,36 @@ public class AppUpdaterPlugin extends Plugin {
             return;
         }
 
-        executor.execute(() -> {
-            HttpURLConnection connection = null;
-            File temporary = new File(getContext().getCacheDir(), "ownly-update.apk.part");
-            File target = new File(getContext().getCacheDir(), "ownly-update.apk");
-            try {
-                connection = (HttpURLConnection) new URL(url).openConnection();
-                connection.setInstanceFollowRedirects(true);
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(30000);
-                connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
-                connection.connect();
-                int status = connection.getResponseCode();
-                if (status < 200 || status >= 300) throw new Exception("HTTP " + status);
-
-                // APKs are small; getContentLength() also works on the minSdk 23 runtime.
-                long total = connection.getContentLength();
-                long received = 0;
-                try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(temporary)) {
-                    byte[] buffer = new byte[16384];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) {
-                        output.write(buffer, 0, count);
-                        received += count;
-                        JSObject progress = new JSObject();
-                        progress.put("received", received);
-                        progress.put("total", total);
-                        progress.put("percent", total > 0 ? Math.min(100, (int) (received * 100 / total)) : -1);
-                        notifyListeners("downloadProgress", progress);
-                    }
-                    output.getFD().sync();
+        if (!downloading.compareAndSet(false, true)) {
+            call.reject("Download already in progress");
+            return;
+        }
+        try {
+            executor.execute(() -> {
+                try {
+                    long bytes = ApkDownload.download(new URL(url), getContext().getCacheDir(),
+                        (received, total) -> {
+                            JSObject progress = new JSObject();
+                            progress.put("received", received);
+                            progress.put("total", total);
+                            progress.put("percent", received == 0 ? 0 :
+                                total > 0 ? Math.min(99, (int) (received * 100 / total)) : -1);
+                            notifyListeners("downloadProgress", progress);
+                        }, Thread::sleep);
+                    JSObject result = new JSObject();
+                    result.put("bytes", bytes);
+                    call.resolve(result);
+                } catch (Exception error) {
+                    if (error instanceof InterruptedException) Thread.currentThread().interrupt();
+                    call.reject("APK download failed", error);
+                } finally {
+                    downloading.set(false);
                 }
-                if (received == 0) throw new Exception("Empty APK");
-                if (target.exists() && !target.delete()) throw new Exception("Cannot replace cached APK");
-                if (!temporary.renameTo(target)) throw new Exception("Cannot save APK");
-                JSObject result = new JSObject();
-                result.put("bytes", received);
-                call.resolve(result);
-            } catch (Exception error) {
-                temporary.delete();
-                call.reject("APK download failed", error);
-            } finally {
-                if (connection != null) connection.disconnect();
-            }
-        });
+            });
+        } catch (RuntimeException error) {
+            downloading.set(false);
+            call.reject("APK download failed", error);
+        }
     }
 
     @PluginMethod

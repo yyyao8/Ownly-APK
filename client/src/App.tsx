@@ -1,3 +1,4 @@
+import { requestRelease } from "./releaseRequest";
 import { useMonthPlaceholder } from "./monthPlaceholder";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -70,7 +71,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.0.9";
+const APP_VERSION = "1.0.10";
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
 function useBackDismiss(active: boolean, dismiss: () => void) {
@@ -1757,6 +1758,7 @@ function MineInfoPage({
   onBack: () => void;
 }) {
   const [channel, setChannel] = useState<"official" | "test" | null>(null);
+  const updateBusy = useRef(false);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [latestRelease, setLatestRelease] = useState<{ version: string; url: string } | null>(null);
   const [updateMessage, setUpdateMessage] = useState("");
@@ -1773,7 +1775,8 @@ function MineInfoPage({
     return () => { active = false; };
   }, []);
   const checkRelease = async (target: "official" | "test") => {
-    if (updateChecking) return;
+    if (updateBusy.current || !channel) return;
+    updateBusy.current = true;
     setUpdateChecking(true);
     setLatestRelease(null);
     setUpdateMessage("");
@@ -1781,12 +1784,7 @@ function MineInfoPage({
       const endpoint = target === "test"
         ? "https://api.github.com/repos/yyyao8/Ownly-APK/releases"
         : "https://api.github.com/repos/yyyao8/Ownly-APK/releases/latest";
-      const response = await fetch(endpoint, {
-        headers: { Accept: "application/vnd.github+json" },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!response.ok) throw new Error("release request failed");
-      const payload = await response.json() as {
+      const payload = await requestRelease(endpoint) as {
         tag_name?: string;
         prerelease?: boolean;
         assets?: Array<{ name?: string; browser_download_url?: string }>;
@@ -1812,6 +1810,7 @@ function MineInfoPage({
     } catch {
       setUpdateMessage("检查失败，请检查网络");
     } finally {
+      updateBusy.current = false;
       setUpdateChecking(false);
     }
   };
@@ -1920,7 +1919,7 @@ function MineInfoPage({
             </div>
             <button
               type="button"
-              disabled={updateChecking}
+              disabled={!channel || updateChecking || updateDownloading || updateInstalling}
               onClick={() => void checkRelease(channel ?? "official")}
               className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--surface-alt)] px-4 py-3 text-sm font-semibold text-[var(--accent)] transition disabled:opacity-60"
             >
@@ -1930,7 +1929,7 @@ function MineInfoPage({
             {channel === "official" ? (
               <button
                 type="button"
-                disabled={updateChecking}
+                disabled={!channel || updateChecking || updateDownloading || updateInstalling}
                 onClick={() => void checkRelease("test")}
                 className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--surface-alt)] px-4 py-3 text-sm font-semibold text-[var(--accent)] transition disabled:opacity-60"
               >
@@ -1945,24 +1944,28 @@ function MineInfoPage({
                   type="button"
                   disabled={updateDownloading || updateInstalling}
                   onClick={async () => {
-                    if (updateDownloading) return;
+                    if (updateBusy.current) return;
+                    updateBusy.current = true;
                     setUpdateDownloading(true);
                     setDownloadPercent(0);
                     setUpdateMessage("");
                     let listener: PluginListenerHandle | undefined;
+                    let listening = true;
                     try {
                       listener = await appUpdater.addListener("downloadProgress", (progress) => {
-                        setDownloadPercent(progress.percent >= 0 ? progress.percent : null);
+                        if (listening) setDownloadPercent(progress.percent >= 0 ? progress.percent : null);
                       });
                       await appUpdater.downloadApk({ url: latestRelease.url });
                     } catch {
                       setUpdateMessage("下载失败，请检查网络");
                       setUpdateDownloading(false);
                       setDownloadPercent(null);
-                      await listener?.remove();
+                      updateBusy.current = false;
                       return;
+                    } finally {
+                      listening = false;
+                      await listener?.remove().catch(() => {});
                     }
-                    await listener?.remove();
                     setDownloadPercent(100);
                     setUpdateMessage("下载完成，正在打开系统安装界面…");
                     setUpdateDownloading(false);
@@ -1972,6 +1975,7 @@ function MineInfoPage({
                     } catch {
                       setUpdateMessage("未授予安装权限或无法打开安装界面，请在系统设置中允许安装未知应用后重试");
                     } finally {
+                      updateBusy.current = false;
                       setUpdateInstalling(false);
                       setUpdateDownloading(false);
                     }
