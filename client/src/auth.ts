@@ -9,14 +9,15 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export class SyncError extends Error {}
 class Expired extends SyncError {}
 
-async function send(path: string, method: "POST", token?: string, body?: object) {
+async function send(path: string, method: "POST", token?: string, body?: object, cancel?:AbortSignal) {
+  const timeout=AbortSignal.timeout(15000);
   const headers: Record<string, string> = { apikey: publicKey };
   if (token) headers.Authorization = "Bearer " + token;
   if (body) headers["Content-Type"] = "application/json";
   const response = await fetch(originA + path, {
     method, headers, body: body ? JSON.stringify(body) : undefined,
     cache: "no-store", credentials: "omit", redirect: "error",
-    referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15000),
+    referrerPolicy: "no-referrer", signal: cancel && AbortSignal.any ? AbortSignal.any([cancel,timeout]) : timeout,
   });
   if (!response.ok) {
     if (response.status === 409) throw new SyncError("其他设备已更新，双方数据均保留，请重新核对。");
@@ -49,15 +50,15 @@ export async function forget(){
   await vault.clear();
 }
 type Grant={access_token:string;refresh_token:string;user:{id:string;email:string;email_confirmed_at:string}};
-async function grant(body:object,mode:"password"|"refresh_token"){
-  const res=await send("/auth/v1/token?grant_type="+mode,"POST",undefined,body);
+async function grant(body:object,mode:"password"|"refresh_token",cancel?:AbortSignal){
+  const res=await send("/auth/v1/token?grant_type="+mode,"POST",undefined,body,cancel);
   const data=await res.json() as Grant;
   if (!data?.access_token || !data.user?.email_confirmed_at || !data.user.email || !uuid.test(data.user.id))
     throw new SyncError("登录响应无效。");
   return data;
 }
 
-async function openSession(initial:Grant,remember:boolean,expected?:string,report?:(step:RestoreStep)=>void){
+async function openSession(initial:Grant,remember:boolean,expected?:string,report?:(step:RestoreStep)=>void,cancel?:AbortSignal){
   const {id:owner,email}=initial.user;
   let current=initial,closed=false;
   async function persist(next:Grant){
@@ -67,11 +68,17 @@ async function openSession(initial:Grant,remember:boolean,expected?:string,repor
   }
   try{
     if(expected && expected!==owner)throw new SyncError("请重新登录。");
-    await persist(initial);
+    cancel?.throwIfAborted();
+    if(!cancel)await persist(initial);
     report?.("ledger");
-    const route=await (await send(gateway,"POST",current.access_token,{action:"route"})).json();
+    const route=await (await send(gateway,"POST",current.access_token,{action:"route"},cancel)).json();
     if(route?.owner!==owner || !uuid.test(route.ledger) || !["A","B"].includes(route.site))
       throw new SyncError("账本归属异常。");
+    if(cancel){
+      cancel.throwIfAborted();
+      await persist(initial);
+      cancel.throwIfAborted();
+    }
     let rotating:Promise<void>|undefined;
     async function rotate(){
       const next=await grant({refresh_token:current.refresh_token},"refresh_token");
@@ -111,9 +118,12 @@ async function openSession(initial:Grant,remember:boolean,expected?:string,repor
   }
 }
 
-export async function login(email:string,password:string,remember=false){
+export async function login(email:string,password:string,remember=false,
+  report?:(step:RestoreStep)=>void,cancel?:AbortSignal){
   await forget();
-  return openSession(await grant({email,password},"password"),remember);
+  cancel?.throwIfAborted();
+  report?.("server");
+  return openSession(await grant({email,password},"password",cancel),remember,undefined,report,cancel);
 }
 export type RestoreStep="checking"|"server"|"ledger";
 export async function restore(report:(step:RestoreStep)=>void=()=>{}){

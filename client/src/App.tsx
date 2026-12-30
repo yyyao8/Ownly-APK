@@ -1,3 +1,4 @@
+import { cancelManualLogin } from "./Login";
 import { ProfileAccount, SyncPanel, useBook } from "./Sync";
 import { bundledPair, normalTest, refreshPair, type Release } from "./packageChannels";
 import { requestRelease } from "./releaseRequest";
@@ -73,7 +74,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.4";
+const APP_VERSION = "1.1.5";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -8041,6 +8042,7 @@ export function App() {
   const exitToastTimer = useRef<number | null>(null);
   const [exitToast, setExitToast] = useState(false);
   backActionRef.current = () => {
+    if(cancelManualLogin())return;
     const topDismissal = backDismissals[backDismissals.length - 1];
     if (topDismissal) {
       exitArmedUntil.current = 0;

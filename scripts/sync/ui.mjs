@@ -14,9 +14,9 @@ Object.assign(w,{indexedDB,TextEncoder,TextDecoder,ResizeObserver:class {observe
 const wait=(ms=100)=>new Promise(r=>setTimeout(r,ms));
 const email="tester@example.invalid",owner=randomUUID(),ledger=randomUUID(),token=randomUUID();
 const code=String(Math.floor(Math.random()*1000000)).padStart(6,"0");
-const installed=rollback?"1.1.3-test":"1.1.4-test";
+const installed=rollback?"1.1.4-test":"1.1.5-test";
 let invalidOwner=false,offline=false,saved,refresh=randomUUID();const downloads=[];
-let trace=false;
+let trace=false,manualFailure="";
 const stages=[];
 async function observeStage(){
  if(!trace)return;
@@ -28,17 +28,17 @@ w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['
  nativePromise:async(_,method,args)=>{
    if(method==="load"){await observeStage();return {value:saved}}
    if(method==="save")saved=args.value;
-   if(method==="clear")saved=undefined;
+   if(method==="clear"){await observeStage();saved=undefined;}
    if(method==="getChannel")return {version:installed,channel:"test"};
    if(method==="downloadApk")downloads.push(args.url);
    return {};
  }};
 const state={owner,ledger,site:"B"};
 const base="https://github.com/yyyao8/Ownly-APK/releases/download/";
-const pair="rollback-v1.1.4-prev1.1.3-r1-c19";
+const pair="rollback-v1.1.5-prev1.1.4-r1-c20";
 const release=(tag,name)=>({tag_name:tag,prerelease:true,assets:[{name,state:"uploaded",size:10,browser_download_url:base+tag+"/"+name}]});
-const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.3-test.apk"),
- release("v1.1.4-test","Ownly-v1.1.4-test.apk"),release("v1.1.3-test","Ownly-v1.1.3-test.apk")];
+const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.4-test.apk"),
+ release("v1.1.5-test","Ownly-v1.1.5-test.apk"),release("v1.1.4-test","Ownly-v1.1.4-test.apk")];
 let writes=0,bad=0,reads=0,version;
 const response=data=>new Response(JSON.stringify(data));
 w.fetch=async(url,opts)=>{
@@ -55,7 +55,11 @@ w.fetch=async(url,opts)=>{
  }
  if(u.pathname==="/auth/v1/signup")return response({id:owner});
  if(u.pathname==="/auth/v1/verify"||u.pathname==="/auth/v1/token"){
-   if(u.pathname.endsWith("token"))await wait(95);
+   if(u.pathname.endsWith("token")){
+     await observeStage();await wait(95);
+     if(manualFailure==="reject")return new Response(null,{status:400});
+     if(manualFailure==="offline")throw TypeError("offline");
+   }
    if(data.email!==email||u.pathname.endsWith("verify")&&data.token!==code)bad++;
    return response({user:{id:owner,email,email_confirmed_at:"today"},access_token:token,refresh_token:refresh});
  }
@@ -87,9 +91,27 @@ if(!rollback){
  await click("发送验证码");set("#auth-code",code);await click("验证邮箱");
  assert.equal(doc.querySelector("#auth-email").value,email);
  const field=doc.querySelector("#auth-password");
- assert.equal(field.value,"");set("#auth-password",pw);button("登录").click();await wait(30);
+ assert.equal(field.value,"");
+ assert.equal(doc.querySelector(".ownly-restore"),null);
+ const exercise=async(kind)=>{
+   manualFailure=kind;set("#auth-password",pw);button("登录").click();await wait(35);
+   assert.ok(doc.querySelector(".ownly-restore"));
+   if(kind==="cancel")w.dispatchEvent(new w.KeyboardEvent("keydown",{key:"Escape"}));
+   await wait(300);
+   assert.equal(doc.querySelector(".ownly-restore"),null);
+   assert.equal(doc.querySelector("#auth-email").value,email);
+   assert.equal(doc.querySelector("#auth-password").value,"");
+   assert.match(doc.body.textContent,kind==="cancel"?/已取消登录/:kind==="reject"?/登录失败/:/检查网络/);
+   assert.equal(saved,undefined);manualFailure="";
+ };
+ await exercise("reject");await exercise("offline");await exercise("cancel");
+ trace=true;
+ set("#auth-password",pw);button("登录").click();await wait(30);
  assert.ok(field.type==="password"&&field.value===pw&&field.disabled);
- await wait(500);assert.equal(field.value,"");
+ await wait(650);assert.equal(field.value,"");
+ assert.deepEqual(stages,["正在检查登录状态…","正在连接服务器…","正在连接账本…"]);
+ assert.equal(doc.querySelector(".ownly-restore"),null);
+ stages.length=0;trace=false;
  assert.ok(!button("检查并同步")&&button("打开我的栏目"));
  await click("打开我的栏目");await click("数据管理");
  assert.equal(saved,undefined);assert.equal(reads+writes,0);
@@ -104,8 +126,11 @@ if(!rollback){
  await click("返回我的");await wait(300);await click("个人与设置");
  await click("退出账号，返回登录页");
  assert.equal(button("打开我的栏目"),undefined);
- set("#auth-email",email);set("#auth-password",pw);doc.querySelector("#remember").click();
- await click("登录");
+ set("#auth-email",email);await exercise("cancel");await exercise("offline");set("#auth-password",pw);doc.querySelector("#remember").click();
+ trace=true;await click("登录");await wait(450);
+ assert.deepEqual(stages,["正在检查登录状态…","正在连接服务器…","正在连接账本…"]);
+ stages.length=0;trace=false;
+ console.log("Both login origins, live steps, cancellation and failure recovery passed");
  assert.ok(saved&&!saved.includes(pw)&&!saved.includes(email));
  const previous=saved;
  const restart=async()=>{
@@ -139,11 +164,11 @@ await click("打开我的栏目");await click("关于 Ownly");await click("检�
 assert.ok(doc.body.textContent.includes("暂无安装包"));
 if(rollback){
  await click("下载更新");
- assert.equal(downloads[0],base+"v1.1.4-test/Ownly-v1.1.4-test.apk");
+ assert.equal(downloads[0],base+"v1.1.5-test/Ownly-v1.1.5-test.apk");
 }else{
  const target=[...doc.querySelectorAll("button")].find(b=>b.textContent.includes("本地回退包"));
  target.click();await wait();
- assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.3-test.apk");
+ assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.4-test.apk");
 }
 assert.equal(bad,0);
 console.log("Release UI passed",installed,rollback?"normal upgrade":"registration, manual copy, logout and rollback");

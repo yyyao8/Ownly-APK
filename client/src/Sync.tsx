@@ -9,13 +9,13 @@ import type { DbData } from "./localData";
 
 import { RestoreScreen } from "./RestoreScreen";
 
-type Scope={opened?:(ok:boolean)=>void;api:typeof api;account?:{session:Session;store:Store};switchTo:(s?:Session)=>void};
+type Scope={opened?:(ok:boolean)=>void;api:typeof api;account?:{session:Session;store:Store};switchTo:(s?:Session,ready?:QueryClient)=>void};
 const context=createContext<Scope>({api,switchTo:()=>{}});
 export const useBook=()=>useContext(context);
 // A single rotation per WebView, including React StrictMode remounts.
 let restoring:ReturnType<typeof restore>|undefined;
 export function Books({children}:{children:ReactNode}){
-  const [scope,set]=useState<{session?:Session;epoch:number;mode:"start"|"choose"|"book"}>({epoch:0,mode:"start"});
+  const [scope,set]=useState<{ready?:QueryClient;session?:Session;epoch:number;mode:"start"|"choose"|"book"}>({epoch:0,mode:"start"});
   const [step,report]=useState<RestoreStep>("checking");
   const [opening,setOpening]=useState(false);
   const [warning,warn]=useState("");
@@ -38,13 +38,13 @@ export function Books({children}:{children:ReactNode}){
     <div className="text-lg font-semibold tracking-wide text-[var(--accent)]">Ownly</div>
     <section className="glass mt-6 rounded-3xl p-5">
       {warning&&<p role="status" className="mb-3 text-sm text-[var(--dim)]">{warning}</p>}
-      <Login enter={session=>{warn("");set({session,epoch:scope.epoch+1,mode:"book"})}}
+      <Login enter={(session,ready)=>{warn("");set({session,ready,epoch:scope.epoch+1,mode:"book"})}}
         local={()=>{warn("");set({epoch:scope.epoch+1,mode:"book"})}}/>
     </section>
   </main>;
   return <>
     {(scope.mode==="start"||opening)&&<RestoreScreen step={step}/>}
-    {scope.mode==="book"&&<BooksInstance key={scope.epoch} session={scope.session}
+    {scope.mode==="book"&&<BooksInstance ready={scope.ready} key={scope.epoch} session={scope.session}
     opened={opening?(ok)=>{
       setOpening(false);
       if(!ok){
@@ -52,11 +52,11 @@ export function Books({children}:{children:ReactNode}){
         set({mode:"choose",epoch:scope.epoch});
       }
     }:undefined}
-    change={session=>set({session,epoch:scope.epoch+1,mode:session?"book":"choose"})}>{children}</BooksInstance>}
+    change={(session,ready)=>set({session,ready,epoch:scope.epoch+1,mode:session?"book":"choose"})}>{children}</BooksInstance>}
   </>;
 }
-function BooksInstance({session,children,change,opened}:{opened?:Scope["opened"];session?:Session;children:ReactNode;change:Scope["switchTo"]}){
-  const [client]=useState(()=>new QueryClient());
+function BooksInstance({ready,session,children,change,opened}:{ready?:QueryClient;opened?:Scope["opened"];session?:Session;children:ReactNode;change:Scope["switchTo"]}){
+  const [client]=useState(()=>ready??new QueryClient());
   const [value]=useState<Scope>(()=>{
     const account=session?{session,store:storeFor(session)}:undefined;
     return {api:account?createApi(account.store):api,account,switchTo:change};

@@ -1,3 +1,10 @@
+import { createPortal } from "react-dom";
+import { QueryClient } from "@tanstack/react-query";
+import { App as CapacitorApp } from "@capacitor/app";
+import { createApi } from "./api";
+import { storeFor } from "./book";
+import { RestoreScreen } from "./RestoreScreen";
+import type { RestoreStep } from "./auth";
 import { useEffect, useRef, useState } from "react";
 import { register, resend, confirm, login, SyncError } from "./auth";
 
@@ -5,7 +12,33 @@ type Session = Awaited<ReturnType<typeof login>>;
 const primary = "w-full rounded-full bg-[var(--accent)] px-4 py-3 text-sm font-medium text-[var(--on-accent)] disabled:opacity-50";
 const field = "mt-1 w-full rounded-lg border border-[var(--border)] bg-white/70 px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]";
 
-export function Login({enter,local}:{enter:(session:Session)=>void;local?:()=>void}) {
+let active:AbortController|undefined;
+export function cancelManualLogin(){
+  if(!active)return false;
+  active.abort();
+  return true;
+}
+
+export function Login({enter,local}:{enter:(session:Session,ready:QueryClient)=>void;local?:()=>void}) {
+  const [stage,report]=useState<RestoreStep>();
+  const pending=useRef<AbortController|undefined>(undefined);
+  useEffect(()=>()=>pending.current?.abort(),[]);
+  const loading=!!stage;
+  useEffect(()=>{
+    if(!loading)return;
+    const root=document.querySelector<HTMLElement>("[data-generated-space-root]");
+    root?.setAttribute("inert","");
+    const back=()=>{ pending.current?.abort() };
+    const escape=(e:KeyboardEvent)=>{if(e.key==="Escape")back()};
+    window.addEventListener("keydown",escape);
+    // The profile page already has the App back handler.
+    const listener=local?CapacitorApp.addListener("backButton",back):undefined;
+    return ()=>{
+      root?.removeAttribute("inert");
+      window.removeEventListener("keydown",escape);
+      void listener?.then(h=>h?.remove());
+    };
+  },[loading,!!local]);
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [mode,setMode] = useState<"login"|"signup"|"verify">("login");
@@ -34,6 +67,7 @@ export function Login({enter,local}:{enter:(session:Session)=>void;local?:()=>vo
 
   return (
     <div className="space-y-3 text-sm">
+      {stage&&createPortal(<RestoreScreen step={stage}/>,document.body)}
       {local&&<h1 className="text-2xl font-semibold">{mode==="login"?"登录":mode==="signup"?"注册":"邮箱验证"}</h1>}
       <p className="text-[var(--dim)]">登录后打开独立账号账本。原账本留在本机，桌面记账始终进入原账本。登录不会上传数据。</p>
           <form key={mode} autoComplete="off" className="space-y-4" onSubmit={event => {
@@ -67,10 +101,35 @@ export function Login({enter,local}:{enter:(session:Session)=>void;local?:()=>vo
                 setMessage("请查收验证邮件。若已有账号，请返回登录。");
                 return;
               }
-              const signingIn = login(email,password.value,form.querySelector<HTMLInputElement>("#remember")?.checked);
-              const session=await signingIn;
-              form.reset();
-              enter(session);
+              if(active)return;
+              const task=new AbortController();
+              pending.current=active=task;
+              report("checking");
+              (document.activeElement as HTMLElement|null)?.blur?.();
+              let session:Session|undefined;
+              try{
+                session=await login(email,password.value,form.querySelector<HTMLInputElement>("#remember")?.checked,report,task.signal);
+                task.signal.throwIfAborted();
+                // Keep the originating form mounted until its account database opens.
+                // Seed only the new account's query client so the overview reuses this read.
+                const ready=new QueryClient();
+                const key=["finance-snapshot"];
+                const snapshot=await createApi(storeFor(session)).getSnapshot({});
+                task.signal.throwIfAborted();
+                ready.setQueryDefaults(key,{refetchOnMount:false});
+                ready.setQueryData(key,snapshot);
+                form.reset();
+                enter(session,ready);
+              }catch(error){
+                if(session)await session.logout();
+                if(task.signal.aborted)throw new SyncError("已取消登录。");
+                if(session)throw new SyncError("暂时无法打开账本，请重试。");
+                throw error;
+              }finally{
+                password.value="";
+                active=pending.current=undefined;
+                report(undefined);
+              }
             });
           }}>
             {mode==="verify" ? <>
