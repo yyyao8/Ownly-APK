@@ -5,7 +5,7 @@ def adb(*args):
     return subprocess.check_output(["adb", "shell", *map(str, args)], text=True)
 
 def find(label, tap=True):
-    for i in range(12):
+    for i in range(19):
         time.sleep(1)
         try:
             if "dumped to" not in adb("uiautomator", "dump", "/sdcard/ui.xml"): continue
@@ -14,10 +14,10 @@ def find(label, tap=True):
             continue
         # System launcher can show an ANR during the emulator's first boot.
         if any("Pixel Launcher isn't responding" in n.get("text","") for n in nodes):
-            wait = next(n for n in nodes if n.get("text") == "Wait")
+            wait = next(n for n in nodes if n.get("text") == "Close app")
             x,y,r,b=map(int,re.findall(r"\d+",wait.get("bounds")))
             adb("input","tap",(x+r)//2,(y+b)//2)
-            print("Waited for Pixel Launcher",flush=True)
+            print("Dismissed stalled emulator launcher",flush=True)
             continue
         visible = []
         for n in nodes:
@@ -31,18 +31,26 @@ def find(label, tap=True):
                 print("Found", label, flush=True)
                 return
         if i in (1,5,10): print(visible[:55],flush=True)
-        if i in (2,4) and label in ["加这个账户","ownlyseed","新增账户"]:
-            adb("input","swipe",520,1720,520,660,400)
+        if label=="ownlyseed" and sys.argv[1]=="seed" and i in (3,7) and any("加这个账户" in v for v in visible):
+            field = next((n for n in nodes if n.get("class")=="android.widget.EditText"),None)
+            if field is not None and not field.get("text"):
+                x,y,r,b=map(int,re.findall(r"\d+",field.get("bounds")))
+                adb("input","tap",(x+r)//2,(y+b)//2)
+                time.sleep(1)
+                adb("input","text","ownlyseed")
+        if i in (2,4) and label in ["加这个账户","新增账户"]:
+            adb("input","swipe",350,1140,350,530,400)
     raise RuntimeError("Missing "+label)
 
 if sys.argv[1]=="seed":
     find("打开账户栏目")
     find("新增账户")
+    time.sleep(3)
     find("EditText")
     time.sleep(2)
     adb("input","text","ownlyseed")
     find("ownlyseed",False)
-    time.sleep(.6)
+    time.sleep(2)
     if "mInputShown=true" in adb("dumpsys","input_method"):
         adb("input","keyevent",4)
         time.sleep(2)

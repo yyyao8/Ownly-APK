@@ -17,6 +17,9 @@ test -s "$ANDROID_AVD_HOME/ownly.avd/config.ini"
 if [ ! -s "$ANDROID_AVD_HOME/ownly.ini" ]; then
   printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/ownly.avd" > "$ANDROID_AVD_HOME/ownly.ini"
 fi
+ini="$ANDROID_AVD_HOME/ownly.avd/config.ini"
+sed -i -E '/^(hw.lcd.width|hw.lcd.height|hw.lcd.density|hw.keyboard) *=/d' "$ini"
+printf '\nhw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=240\nhw.keyboard=yes\n' >> "$ini"
 emulator -list-avds
 adb start-server
 emulator -avd ownly -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on >"$RUNNER_TEMP/ownly-emulator.log" 2>&1 &
@@ -32,9 +35,10 @@ pkg=com.young.ownly
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-adb shell wm density 310
+sleep 22
 adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell input keyevent 82
+adb shell wm size
 adb install -r old.apk
 first=$(adb shell dumpsys package "$pkg" | grep -m1 'firstInstallTime=')
 test -n "$first"
