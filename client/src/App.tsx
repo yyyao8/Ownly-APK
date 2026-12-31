@@ -74,7 +74,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.6";
+const APP_VERSION = "1.1.7";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -1713,7 +1713,7 @@ function MineEntryRow({
       type="button"
       aria-label={ariaLabel}
       onClick={onClick}
-      className="flex min-h-14 w-full items-center gap-2.5 px-2 py-2 text-left"
+      className="flex min-h-14 w-full items-center gap-2.5 py-2 text-left"
     >
       <span
         aria-hidden
@@ -1722,7 +1722,7 @@ function MineEntryRow({
         <Icon size={17} aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-semibold leading-snug text-[var(--text)]">
+        <span className="block truncate font-[family-name:var(--font-ledger)] text-[15px] font-semibold leading-tight text-[var(--text)]">
           {title}
         </span>
         <span className="mt-0.5 block truncate text-xs leading-snug text-[var(--dim)]">
@@ -1736,9 +1736,9 @@ function MineEntryRow({
 }
 
 function MineGroupCard({label,children}:{label:string;children:ReactNode}){
-  return <section aria-label={label} className="glass mine-panel rounded-[var(--radius)] p-2">
-    <h2 className="px-1.5 pb-2 pt-0.5 text-base font-semibold">{label}</h2>
-    <div className="divide-y divide-teal-900/10 rounded-2xl bg-white/40 px-1">{children}</div>
+  return <section aria-label={label} className="glass rounded-[var(--radius)] px-4 py-2.5">
+    <h2 className="pb-1.5 font-[family-name:var(--font-ledger)] text-[15px] font-semibold leading-tight text-[var(--text)]">{label}</h2>
+    <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">{children}</div>
   </section>;
 }
 
@@ -7852,11 +7852,7 @@ function CategorySharePage({
 // 统计 = 支出 / 收入切换（默认支出：records 支出， 周/月/年，点树状图
 // 进二级页「分类占比」看占比条；收入为两张卡：工资入账简版 + 收入
 // 统计简版，工资与记账收入分开不合并，无二级页）;
-// 我的 = 个人与设置卡 + 三组分组列表（icon left, title over a
-// one-line truncated description, chevron right), each row opening
-// its own 二级页（账户管理 / 分类管理 / 隐藏显示 / 小组件预览 /
-// 数据管理（数据同步 / 备份与恢复 / 导入导出）/ 提醒设置 / 关于 Ownly），
-// 一屏定高完整显示不滑动（.page-fit，各组按行数比例分高度）。
+// 我的沿用共享标题栏，个人信息、同步卡和两组入口随整页滚动。
 // The old 分期 tab (installment repayment + 订阅 list) has no menu
 // entry; its installment section now serves as the 分期明细二级页，
 // and the 订阅 section stays in place so it can come back.
@@ -7927,7 +7923,7 @@ function BottomNav({
 }
 
 export function App() {
-  const {api,account,opened} = useBook();
+  const {api,account,opened,switchTo} = useBook();
   const queryClient = useQueryClient();
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>("overview");
@@ -8152,28 +8148,22 @@ export function App() {
           再滑一次退出
         </div>
       ) : null}
-      {tab !== "mine" ? (
-        <header className="fixed inset-x-0 top-[env(safe-area-inset-top)] z-10 h-14 px-4 pt-2">
-          <div className="glass mx-auto flex h-full max-w-2xl items-center rounded-2xl px-4">
-            <h1 className="font-[family-name:var(--font-ledger)] text-lg font-semibold text-[var(--text)]">
-              {TABS.find((item) => item.id === tab)?.label}
-            </h1>
-            {account&&<button className="ml-auto max-w-[65%] truncate text-xs text-[var(--accent)]" onClick={()=>openSubPage("data")}>{account.session.email} · 同步中心</button>}
-          </div>
-        </header>
-      ) : null}
+      <header className="fixed inset-x-0 top-[env(safe-area-inset-top)] z-10 h-14 px-4 pt-2">
+        <div className="glass mx-auto flex h-full max-w-2xl items-center rounded-2xl px-4">
+          <h1 className="font-[family-name:var(--font-ledger)] text-lg font-semibold text-[var(--text)]">
+            {TABS.find((item) => item.id === tab)?.label}
+          </h1>
+          {account&&tab!=="mine"&&<button className="ml-auto max-w-[65%] truncate text-xs text-[var(--accent)]" onClick={()=>openSubPage("data")}>{account.session.email} · 同步中心</button>}
+        </div>
+      </header>
       <main
-        className={`mx-auto w-full max-w-2xl px-4 ${
-          tab === "mine"
-            ? "pt-[calc(1.25rem+env(safe-area-inset-top))]"
-            : "pt-[calc(5rem+env(safe-area-inset-top))]"
-        } ${
+        className={`mx-auto w-full max-w-2xl px-4 pt-[calc(5rem+env(safe-area-inset-top))] ${
           tab === "overview" || tab === "savings" || tab === "mine"
-            ? // 总览 / 账户高度不够时整页滑动，底部留出菜单的高度，
+            ? // 总览 / 账户 / 我的高度不够时整页滑动，底部留出菜单的高度，
               // 滑到底最后一张卡不被菜单遮住（见 .page-fit-grow）。
               "pb-[calc(5rem+max(0.75rem,env(safe-area-inset-bottom)))]"
             : tab === "records" || tab === "stats"
-              ? // 记账 / 统计 / 我的都是一屏定高（.page-fit 已给底部
+              ? // 记账 / 统计都是一屏定高（.page-fit 已给底部
                 // 菜单留出高度），main 不再加底部内边距，免得整页
                 // 被撑高又能滑动。
                 "pb-0"
@@ -8592,22 +8582,23 @@ export function App() {
                 </div>
               ) : null}
               {tab === "mine" ? (
-                <div className="flex flex-col gap-3.5" data-mine>
-                  <h1 className="px-2 text-[23px] font-semibold">我的</h1>
-                  <button type="button" aria-label="个人与设置，管理账户、偏好与数据"
-                    onClick={()=>openSubPage("profile")} className="flex w-full items-center gap-3.5 px-5 py-1 text-left">
-                    <span className="grid size-14 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]"><UserRound size={31} strokeWidth={1.7}/></span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[15px] font-semibold">{account?.session.email??"登录或注册"}</span>
-                      <span className="mt-1 block text-sm text-[var(--dim)]">{account?"已登录 · 云端账本":"未登录 · 仅本地使用"}</span>
-                    </span>
-                    <ChevronRight size={22} className="shrink-0 text-[var(--dim)]"/>
-                  </button>
-                  <dl className="grid grid-cols-3 pb-1 text-center">
-                    {[["记账天数",new Set((snapshot.records??[]).map(row=>row.date).filter(Boolean)).size],
-                      ["资金账户",activeAccounts(snapshot).length],["记账流水",snapshot.records?.length??0]].map(([name,count])=>
-                      <div key={name} className="flex flex-col-reverse"><dt className="text-sm text-[var(--dim)]">{name}</dt><dd className="text-2xl font-semibold">{count}</dd></div>)}
-                  </dl>
+                <div className="flex flex-col gap-2.5" data-mine>
+                  <section className="glass rounded-[var(--radius)] px-4 py-2.5" aria-label="账本概况">
+                    <button type="button" aria-label={account?"个人与设置，管理账户、偏好与数据":"登录或注册"}
+                      onClick={()=>account?openSubPage("profile"):switchTo()} className="flex w-full items-center gap-3 pb-2.5 text-left">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]"><UserRound size={22} strokeWidth={1.7}/></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-[family-name:var(--font-ledger)] text-[15px] font-semibold leading-tight text-[var(--text)]">{account?.session.email??"登录或注册"}</span>
+                        <span className="mt-1 block text-xs text-[var(--dim)]">{account?"已登录 · 云端账本":"未登录 · 仅本地使用"}</span>
+                      </span>
+                      <ChevronRight size={17} className="shrink-0 text-[var(--dim)]"/>
+                    </button>
+                    <dl className="grid grid-cols-3 border-t border-[var(--border)] pt-2 text-center">
+                      {[["记账天数",new Set((snapshot.records??[]).map(row=>row.date).filter(Boolean)).size],
+                        ["资金账户",activeAccounts(snapshot).length],["记账流水",snapshot.records?.length??0]].map(([name,count])=>
+                        <div key={name} className="flex flex-col-reverse"><dt className="text-xs text-[var(--dim)]">{name}</dt><dd className="font-[family-name:var(--font-ledger)] text-[22px] font-semibold leading-tight tabular-nums">{count}</dd></div>)}
+                    </dl>
+                  </section>
                   <SyncCard sync={()=>openSubPage("data")} backup={()=>openSubPage("backup")} refresh={()=>refresh.mutate()} refreshing={refresh.isPending}/>
                   <MineGroupCard label="账户与偏好">
                     <MineEntryRow

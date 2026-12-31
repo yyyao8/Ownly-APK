@@ -219,24 +219,24 @@ export function SyncCard({sync,backup,refresh,refreshing}:{
   const busy=view?["检查中","同步中","读取中"].includes(status):refreshing;
   const last=view?.last?dateLabel(view.last):view?.known?"时间未知":"尚未同步";
   return <>
-    <section className="glass mine-panel mx-1 rounded-[22px] px-3.5 py-3">
-      <div className="flex flex-wrap items-center gap-2 border-b border-teal-800/15 pb-2.5">
-        <h2 className="mr-auto pl-1 text-base font-semibold">{view?(view.enabled?"自动同步":"手动同步"):"本地账本"}</h2>
+    <section className="glass rounded-[var(--radius)] px-4 py-2.5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2.5">
+        <h2 className="mr-auto font-[family-name:var(--font-ledger)] text-[15px] font-semibold leading-tight text-[var(--text)]">{view?(view.enabled?"自动同步":"手动同步"):"本地账本"}</h2>
         <span role="status" className="flex items-center gap-1.5 text-[13px] text-[var(--dim)]">
           <i className="size-1.5 rounded-full" style={{background:status==="已同步"?"var(--accent)":view?"var(--amber)":"var(--dim)"}}/>{status}
         </span>
         <button className="flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white" disabled={busy}
           onClick={()=>engine?void engine.check():refresh()}><RefreshCw size={14} className={busy?"motion-safe:animate-spin":""}/>刷新</button>
       </div>
-      <div className="grid grid-cols-2 items-center divide-x divide-teal-800/20 py-2 text-center text-[13px] text-[var(--dim)]">
-        <div>上次同步<strong className={"mt-1 block text-[var(--text)] "+(view?.last?"text-xs":"text-base")}>{view?last:"未启用"}</strong></div>
-        <div>备份方式<strong className="mt-1 block text-base text-[var(--text)]">{view?"云端":"本地"}</strong></div>
+      <div className="grid grid-cols-2 items-center divide-x divide-[var(--border)] pt-2.5 text-center text-xs text-[var(--dim)]">
+        <div>上次同步<strong className={"mt-1 block font-[family-name:var(--font-ledger)] font-semibold text-[var(--text)] "+(view?.last?"text-[13px]":"text-[15px]")}>{view?last:"未启用"}</strong></div>
+        <div>备份方式<strong className="mt-1 block font-[family-name:var(--font-ledger)] text-[15px] font-semibold text-[var(--text)]">{view?"云端":"本地"}</strong></div>
       </div>
       {["冲突","待核对","同步失败"].includes(status)&&<p className="text-center text-xs text-[var(--clay)]">请到同步中心核对账本</p>}
     </section>
-    <div className="grid grid-cols-2 gap-4 px-3 py-1 text-[15px] font-semibold text-[var(--accent)]">
-      <button className="glass mine-panel flex items-center justify-center gap-2 rounded-full py-3" onClick={sync}><ArrowUpDown size={21}/>同步中心</button>
-      <button className="glass mine-panel flex items-center justify-center gap-2 rounded-full py-3" onClick={backup}><CloudUpload size={21}/>备份中心</button>
+    <div className="grid grid-cols-2 gap-2.5 font-[family-name:var(--font-ledger)] text-[15px] font-semibold text-[var(--accent)]">
+      <button className="glass card-press flex min-h-11 items-center justify-center gap-2 rounded-full py-2.5" onClick={sync}><ArrowUpDown size={18}/>同步中心</button>
+      <button className="glass card-press flex min-h-11 items-center justify-center gap-2 rounded-full py-2.5" onClick={backup}><CloudUpload size={18}/>备份中心</button>
     </div>
   </>;
 }

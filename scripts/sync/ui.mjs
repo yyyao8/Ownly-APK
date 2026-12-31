@@ -14,7 +14,7 @@ Object.assign(w,{indexedDB,TextEncoder,TextDecoder,ResizeObserver:class {observe
 const wait=(ms=100)=>new Promise(r=>setTimeout(r,ms));
 const email="tester@example.invalid",owner=randomUUID(),ledger=randomUUID(),token=randomUUID();
 const code=String(Math.floor(Math.random()*1000000)).padStart(6,"0");
-const installed=rollback?"1.1.5-test":"1.1.6-test";
+const installed=rollback?"1.1.6-test":"1.1.7-test";
 let invalidOwner=false,offline=false,saved,refresh=randomUUID();const downloads=[];
 let trace=false,manualFailure="";
 const stages=[];
@@ -35,10 +35,10 @@ w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['
  }};
 const state={owner,ledger,site:"B"};
 const base="https://github.com/yyyao8/Ownly-APK/releases/download/";
-const pair="rollback-v1.1.6-prev1.1.5-r1-c21";
+const pair="rollback-v1.1.7-prev1.1.6-r1-c22";
 const release=(tag,name)=>({tag_name:tag,prerelease:true,assets:[{name,state:"uploaded",size:10,browser_download_url:base+tag+"/"+name}]});
-const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.5-test.apk"),
- release("v1.1.6-test","Ownly-v1.1.6-test.apk"),release("v1.1.5-test","Ownly-v1.1.5-test.apk")];
+const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.6-test.apk"),
+ release("v1.1.7-test","Ownly-v1.1.7-test.apk"),release("v1.1.6-test","Ownly-v1.1.6-test.apk")];
 let writes=0,bad=0,reads=0,version;
 const response=data=>new Response(JSON.stringify(data));
 w.fetch=async(url,opts)=>{
@@ -86,7 +86,12 @@ const click=async s=>{for(let i=0;i<40&&!button(s);i++)await wait();assert.ok(bu
 const set=(q,value)=>{const el=doc.querySelector(q);Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,"value").set.call(el,value);el.dispatchEvent(new w.Event("input",{bubbles:true}))};
 if(!rollback){
  await wait(300);assert.equal(button("打开我的栏目"),undefined);
- await click("仅本地使用");await click("打开我的栏目");await click("个人与设置");await click("登录或注册");await click("注册");
+ await click("仅本地使用");await click("打开我的栏目");await click("登录或注册");
+ assert.ok(button("仅本地使用")&&button("注册")&&doc.querySelector("#remember"));
+ assert.equal(doc.querySelector("[role=dialog]"),null);
+ await click("仅本地使用");await click("打开我的栏目");
+ assert.equal(doc.querySelector("[data-mine] dd")?.textContent,"1");
+ await click("登录或注册");await click("注册");
  const pw=randomUUID();set("#auth-email",email);set("#auth-password",pw);set("#auth-repeat",pw);
  await click("发送验证码");set("#auth-code",code);await click("验证邮箱");
  assert.equal(doc.querySelector("#auth-email").value,email);
@@ -112,8 +117,13 @@ if(!rollback){
  assert.deepEqual(stages,["正在检查登录状态…","正在连接服务器…","正在连接账本…"]);
  assert.equal(doc.querySelector(".ownly-restore"),null);
  stages.length=0;trace=false;
+ assert.equal(doc.querySelector("header h1")?.textContent,"总览");
  assert.ok(!button("检查并同步")&&button("打开我的栏目"));
  await click("打开我的栏目");
+ assert.equal(doc.querySelectorAll("h1").length,1);
+ assert.equal(doc.querySelector("header h1")?.textContent,"我的");
+ assert.equal(doc.querySelectorAll("[data-mine] section.glass").length,4);
+ assert.equal(doc.querySelector(".mine-panel"),null);
  assert.deepEqual([...doc.querySelectorAll("[data-mine] dd")].map(x=>x.textContent),["0","0","0"]);
  assert.ok(doc.querySelector("[data-mine]").textContent.includes("v"+installed));
  await click("同步中心");
@@ -141,7 +151,7 @@ if(!rollback){
  trace=true;await click("登录");await wait(450);
  assert.deepEqual(stages,["正在检查登录状态…","正在连接服务器…","正在连接账本…"]);
  stages.length=0;trace=false;
- console.log("Both login origins, live steps, cancellation and failure recovery passed");
+ console.log("Direct login from My and startup, live steps, cancellation and failure recovery passed");
  assert.ok(saved&&!saved.includes(pw)&&!saved.includes(email));
  const previous=saved;
  const restart=async()=>{
@@ -175,11 +185,11 @@ await click("打开我的栏目");if(!rollback){assert.equal(doc.querySelector("
 assert.ok(doc.body.textContent.includes("暂无安装包"));
 if(rollback){
  await click("下载更新");
- assert.equal(downloads[0],base+"v1.1.6-test/Ownly-v1.1.6-test.apk");
+ assert.equal(downloads[0],base+"v1.1.7-test/Ownly-v1.1.7-test.apk");
 }else{
  const target=[...doc.querySelectorAll("button")].find(b=>b.textContent.includes("本地回退包"));
  target.click();await wait();
- assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.5-test.apk");
+ assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.6-test.apk");
 }
 assert.equal(bad,0);
 console.log("Release UI passed",installed,rollback?"normal upgrade":"registration, manual copy, logout and rollback");
