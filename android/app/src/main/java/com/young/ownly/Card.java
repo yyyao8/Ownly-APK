@@ -41,14 +41,6 @@ final class Card {
         float ratio=width/Math.max(1,p.measureText(text));
         p.setTextSize(font*u*Math.min(1,Math.max(.56f,ratio)));
         String value=TextUtils.ellipsize(text,p,width,TextUtils.TruncateAt.END).toString();
-        if(transparent) {
-            p.setColor(Color.WHITE);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(2.4f*u);
-            c.drawText(value,x,y-(p.ascent()+p.descent())/2,p);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(INK);
-        }
         c.drawText(value,x,y-(p.ascent()+p.descent())/2,p);
     }
 
@@ -68,16 +60,13 @@ final class Card {
         float eye=w*(small?.59f:.35f);
         float add=w*(small?.84f:.915f);
         p.setColor(Color.WHITE);
-        if(!transparent) c.drawRoundRect(0,0,w,h,18*u,18*u,p);
+        if(transparent) p.setShader(new LinearGradient(0,0,w,h,
+            new int[]{0xb3f5ffff,0x80d5eaef,0x99edf6fc},null,Shader.TileMode.CLAMP));
+        c.drawRoundRect(0,0,w,h,18*u,18*u,p);
+        p.setShader(null);
         p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(LINE);
-        if(!transparent) c.drawRoundRect(u,u,w-u,h-u,18*u,18*u,p);
-        if(transparent) {
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(Color.WHITE);
-            c.drawOval(eye-10*u,top-7*u,eye+10*u,top+7*u,p);
-            c.drawCircle(add,top,14*u,p);
-            p.setStyle(Paint.Style.STROKE);
-        }
+        if(transparent) p.setColor(0x75ffffff);
+        c.drawRoundRect(u,u,w-u,h-u,18*u,18*u,p);
         p.setColor(INK); p.setStrokeWidth(1.7f*u);
         c.drawOval(eye-9*u,top-6*u,eye+9*u,top+6*u,p);
         c.drawCircle(eye,top,2.6f*u,p);

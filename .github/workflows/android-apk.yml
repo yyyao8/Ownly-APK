@@ -1,24 +1,21 @@
-name: Android APK
+name: Ownly official APK
 on:
-  workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [stable-110, main]
 permissions:
   contents: read
-concurrency:
-  group: ownly-official-release
-  cancel-in-progress: false
 jobs:
-  build:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+  verify:
+    if: github.ref == 'refs/heads/stable-110'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.5.0"
@@ -27,18 +24,29 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: bun install --frozen-lockfile
-      - name: Check old ledger compatibility and Release notes
+      - name: Ledger, retry and channel regression
         run: |
-          git show da58aa79949c205407c793d359fb2675af2a4838:client/src/localData.ts > scripts/.legacy107.ts
-          bun scripts/upgrade-107.ts
-          bun scripts/release-notes.tsx
-      - name: Test update retries
-        run: |
+          bun run typecheck
+          bun run test:local-data
           bun scripts/release-retry.ts
+          bun scripts/package-channels.ts
+          bun scripts/sync/account.ts
+          bun scripts/sync/auto.ts
           javac -d "$RUNNER_TEMP" android/app/src/main/java/com/young/ownly/ApkDownload.java scripts/ApkDownloadTest.java
           java -cp "$RUNNER_TEMP" com.young.ownly.ApkDownloadTest
-      - run: bun run typecheck && bun run test:local-data && bun run android:sync
-      - run: |
+      - name: Test migrations, access control and concurrency
+        run: |
+          mkdir -p "$RUNNER_TEMP/suite"
+          cp scripts/sync/*.mjs "$RUNNER_TEMP/suite/"
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/suite" jsdom@31.3.0 @electric-sql/pglite@0.6.4 fake-indexeddb@6.2.9
+          node "$RUNNER_TEMP/suite/server.mjs"
+      - name: Verify v1.0.8 persistence and build official web entry
+        run: |
+          git show 6e0f830fa4531060822266008cc497a6f5c68688:client/src/localData.ts > scripts/.legacy108.ts
+          bun scripts/upgrade-108.ts
+          bun scripts/release-notes.tsx
+          bun scripts/stable-check.ts
+          bun run android:sync
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
       - name: Sign official APK
         env:
@@ -53,29 +61,69 @@ jobs:
           printf %s "$KEYSTORE" | base64 -d > app/ownly-release.p12
           unset KEYSTORE
           ./gradlew --no-daemon -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleOfficialRelease
-      - name: Verify identity and upgrade certificate
+      - name: Verify identity, upgrade and both official entry bundles
         run: |
-          set -euo pipefail
-          apk=Ownly-v1.0.8.apk
-          cp android/app/build/outputs/apk/official/release/*.apk "$apk"
-          bt="$ANDROID_HOME/build-tools/35.0.0"
-          "$bt/aapt" dump badging "$apk" > badging
-          grep "^package: name='com.young.ownly' versionCode='9' versionName='1.0.8'" badging
-          "$bt/apksigner" verify --print-certs "$apk" | tee cert
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 78b2b59d32b097b64ca7ef27d60ae2d7e405653f579f60d668ae40188888c360' cert
-          sha256sum "$apk"
+          cp android/app/build/outputs/apk/official/release/*.apk Ownly-v1.1.0.apk
+          bash scripts/check-stable.sh
+          unzip -q Ownly-v1.1.0.apk 'assets/public/*' -d "$RUNNER_TEMP/full"
+          unzip -q old.apk 'assets/public/*' -d "$RUNNER_TEMP/old"
+          export BUNDLE_DIR="$RUNNER_TEMP/full/assets/public"
+          if grep -rqE '云端实验包|本地回退包|下载测试版|rollback-v1.1.7' "$BUNDLE_DIR/assets"; then exit 1; fi
+          for test in current newer failed interrupted later offline; do
+            node --experimental-vm-modules "$RUNNER_TEMP/suite/official.mjs" "$test"
+          done
+          BUNDLE_DIR="$RUNNER_TEMP/old/assets/public" node --experimental-vm-modules "$RUNNER_TEMP/suite/official.mjs" old
+      - name: Upgrade synthetic ledger in Android 15
+        timeout-minutes: 12
+        run: bash scripts/stable-install.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: ownly-apk
-          path: Ownly-v1.0.8.apk
-      - name: Publish stable v1.0.8 once
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v1.0.8]')
+          name: stable-110-verified
+          path: Ownly-v1.1.0.apk
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v1.1.0]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - name: Locate successful verification of exactly this commit
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android-apk.yml/runs?branch=stable-110&head_sha=$GITHUB_SHA&status=success&event=push" --jq '.workflow_runs[0].id')
+          [[ "$run" =~ ^[0-9]+$ ]]
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: stable-110-verified
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.prior.outputs.run }}
+      - name: Publish the verified stable artifact once
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          bash scripts/check-stable.sh
           test "$(gh api repos/$GITHUB_REPOSITORY/branches/main --jq .commit.sha)" = "$GITHUB_SHA"
-          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = "v1.0.7"
-          test -s releases/v1.0.8.txt
-          if gh release view v1.0.8 >/dev/null 2>&1; then exit 1; fi
-          gh release create v1.0.8 Ownly-v1.0.8.apk --target "$GITHUB_SHA" --latest --title 'Ownly v1.0.8' --notes-file releases/v1.0.8.txt
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.0.8
+          if gh release view v1.1.0 >/dev/null 2>&1; then exit 1; fi
+          test -s releases/v1.1.0.txt
+          gh release create v1.1.0 Ownly-v1.1.0.apk --target "$GITHUB_SHA" --latest --title 'Ownly v1.1.0' --notes-file releases/v1.1.0.txt
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.1.0/Ownly-v1.1.0.apk" -o "$RUNNER_TEMP/public.apk"
+          cmp Ownly-v1.1.0.apk "$RUNNER_TEMP/public.apk"

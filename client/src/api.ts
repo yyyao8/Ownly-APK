@@ -1,4 +1,5 @@
 import { dbToSnapshot, mergeEdit, readTables, writeTables, type SnapshotPayload } from "./localData";
+import type { Store, State } from "./book";
 import { registerPlugin } from "@capacitor/core";
 
 type WidgetBridge = {
@@ -34,14 +35,24 @@ type Api = {
 };
 // Keep a single read/modify/write and native publish in flight, even on resume.
 let tail: Promise<unknown> = Promise.resolve();
-function serialize<T>(work: () => Promise<T>): Promise<T> {
+export function serialize<T>(work: () => Promise<T>): Promise<T> {
   const run = () => typeof navigator !== "undefined" && navigator.locks
     ? navigator.locks.request("ownly-ledger", work) : work();
   const result = tail.then(run, run);
   tail = result;
   return result;
 }
-export const api: Api = {
+export function createApi(store?:Store):Api {
+  const load=async()=>{
+    const current=await store?.read();
+    return {current,tables:current?.book??await readTables()};
+  };
+  async function save(tables:Awaited<ReturnType<typeof readTables>>,current?:State){
+    if(store && current) await store.save(current,{book:tables,dirty:true});
+    else if(!store) await writeTables(tables);
+    else throw new Error("账本未就绪");
+  }
+  const api:Api = {
   getSnapshot: args => serialize(() => ledger.getSnapshot(args)),
   upsertFinanceRows: args => serialize(() => ledger.upsertFinanceRows(args)),
   deleteRecord: args => serialize(() => ledger.deleteRecord(args)),
@@ -50,37 +61,41 @@ export const api: Api = {
 
 const ledger: Api = {
   async getSnapshot() {
-    const acknowledged = await mergeWidgetQueue();
-    const snapshot = dbToSnapshot(await readTables());
-    await publishWidgetSnapshot(snapshot, acknowledged);
+    const acknowledged = store?[]:await mergeWidgetQueue();
+    const snapshot = dbToSnapshot((await load()).tables);
+    if (!store) await publishWidgetSnapshot(snapshot, acknowledged);
     return { hasData: true, fetchedAt: new Date().toISOString(), source: "local", syncError: null, snapshot };
   },
   async upsertFinanceRows({ rows }) {
     if (!rows.length || rows.length > 160) throw new Error("保存内容数量不对");
-    const acknowledged = await mergeWidgetQueue();
-    const tables = await readTables();
+    const acknowledged = store?[]:await mergeWidgetQueue();
+    const {current,tables} = await load();
     for (const edit of rows) {
       const existing = (tables[edit.table] ?? []).find((row) => String(row.id ?? "") === edit.id);
       const updated = mergeEdit(edit.table, edit.id, edit.fields, existing);
       tables[edit.table] = [...(tables[edit.table] ?? []).filter((row) => String(row.id ?? "") !== edit.id), updated];
     }
-    await writeTables(tables);
-    await publishWidgetSnapshot(dbToSnapshot(tables), acknowledged);
+    await save(tables,current);
+    if (!store) await publishWidgetSnapshot(dbToSnapshot(tables), acknowledged);
     return { ok: true, message: "已保存在手机" };
   },
   async deleteRecord({ id }) {
-    const acknowledged = await mergeWidgetQueue();
-    const tables = await readTables();
+    const acknowledged = store?[]:await mergeWidgetQueue();
+    const {current,tables} = await load();
     const before = tables.records?.length ?? 0;
     tables.records = (tables.records ?? []).filter((row) => String(row.id ?? "") !== id);
-    await writeTables(tables);
-    await publishWidgetSnapshot(dbToSnapshot(tables), acknowledged);
+    await save(tables,current);
+    if (!store) await publishWidgetSnapshot(dbToSnapshot(tables), acknowledged);
     return { ok: true, message: before === tables.records.length ? "这条记录已经不在了" : "已删除这条记录" };
   },
   async refreshFromDatabase() {
     return { started: true, message: "本地数据已刷新" };
   },
 };
+
+return api;
+}
+export const api=createApi();
 
 async function mergeWidgetQueue(): Promise<string[]> {
   if (!isAndroid()) return [];

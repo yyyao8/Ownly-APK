@@ -1,0 +1,32 @@
+.ownly-restore {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(172deg, #e1f1ff, #e8f9fa 49%, #fcfefe 97%);
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: calc(1rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: clamp(1rem, 5vh, 3rem);
+}
+.restore-art { width: min(57vw, 35vh, 160px); flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .restore-wallet { animation: ownly-float 3.4s ease-in-out infinite; }
+  .restore-coin { animation: ownly-drop 1.7s linear infinite; }
+}
+@keyframes ownly-float {
+  0%, 100% { transform: translateY(2.25px); }
+  50% { transform: translateY(-2.25px); }
+}
+@keyframes ownly-drop {
+  0% { transform: translateY(-10px); opacity: 0; animation-timing-function: cubic-bezier(.25,.25,.68,.75); }
+  19% { transform: translateY(-5px); opacity: 1; animation-timing-function: cubic-bezier(.42,.09,.75,.49); }
+  82% { transform: translateY(84px); opacity: 1; }
+  100% { transform: translateY(94px); opacity: 0; }
+}

@@ -1,9 +1,14 @@
+/// <reference types="vite/client" />
+import { officialUpdate } from "./officialUpdate";
 import { ReleaseNotes } from "./ReleaseNotes";
+import { cancelManualLogin } from "./Login";
+import { ProfileAccount, SyncCard, SyncPanel, useBook } from "./Sync";
+import { bundledPair, normalTest, refreshPair, type Release } from "./packageChannels";
 import { requestRelease } from "./releaseRequest";
 import { useMonthPlaceholder } from "./monthPlaceholder";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowRightLeft,
+  UserRound, Layers, ArrowRightLeft,
   Banknote,
   Bell,
   Bus,
@@ -61,7 +66,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { api, widget, type ApiResponse } from "./api";
 
 type AppUpdaterPlugin = {
-  getChannel(): Promise<{ channel: "official" | "test" }>;
+  getChannel(): Promise<{ channel: "official" | "test"; version?: string }>;
   downloadApk(options: { url: string }): Promise<{ bytes: number }>;
   installApk(): Promise<void>;
   addListener(eventName: "downloadProgress", listener: (event: { received: number; total: number; percent: number }) => void): Promise<PluginListenerHandle>;
@@ -72,7 +77,9 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.0.8";
+const APP_VERSION = "1.1.0";
+const betaBuild = import.meta.env.MODE === "beta";
+let confirmedPair = betaBuild ? bundledPair : null;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
 function useBackDismiss(active: boolean, dismiss: () => void) {
@@ -166,6 +173,7 @@ type EditRow = {
 };
 
 function useFinanceEdit(onDone: (message: string) => void) {
+  const {api} = useBook();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (rows: EditRow[]) => await api.upsertFinanceRows({ rows }),
@@ -1645,21 +1653,24 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
   closing: boolean;
   onBack: () => void;
 }) {
+  const {account}=useBook();
   const [transparent, setTransparent] = useState(false);
   const [images, setImages] = useState<string[] | null>(null);
   useEffect(() => {
     let live = true;
+    if(account)return;
     widget.preview({ transparent }).then(({ images }) => { if (live) setImages(images); })
       .catch(() => { if (live) setImages([]); });
     return () => { live = false; };
-  }, [fetchedAt, transparent]);
+  }, [account,fetchedAt, transparent]);
   return (
     <SubPage title="小组件预览" Icon={LayoutGrid} iconClassName="text-[#3e7cb1]"
       closing={closing} onBack={onBack} backLabel="返回我的">
       <section className="rounded-3xl bg-[#edf7fa] px-4 py-5 text-[#193447]">
+        {account?<p className="text-sm">桌面小组件只读取和记录到原本地账本，不会同步当前账号。为保护隐私，请在「仅本地使用」模式查看实时预览。</p>:<>
         <p className="text-sm">点击桌面卡片选择余额账户，点眼睛隐藏金额，点加号直接记账。本月收支统计全部账户。</p>
         <div className="mt-4 flex justify-center gap-2">
-          {["纯白背景","完全透明"].map((name,i) => (
+          {["纯白背景","透明玻璃"].map((name,i) => (
             <button key={name} aria-pressed={transparent === !!i} onClick={() => setTransparent(!!i)}
               className="rounded-full px-4 py-2 text-sm bg-white aria-pressed:bg-[#8de0da]">{name}</button>
           ))}
@@ -1671,7 +1682,7 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
                 src={src} alt="桌面组件实时预览" />
               <figcaption className="mt-2 text-sm">{["小尺寸 2×2","中尺寸 4×2","大尺寸 4×4"][i]}</figcaption>
             </figure>
-          ))}
+          ))}</>}
       </section>
     </SubPage>
   );
@@ -1679,6 +1690,13 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
 
 type MineInfoPageId = "profile" | "categories" | "reminders" | "about";
 
+function InstalledVersion(){
+  const [name,setName]=useState("");
+  useEffect(()=>{
+    void appUpdater.getChannel().then(({version,channel})=>setName(version||APP_VERSION+(channel==="test"?"-test":""))).catch(()=>{});
+  },[]);
+  return name?<span className="shrink-0 text-xs text-[var(--dim)]">v{name}</span>:null;
+}
 function MineEntryRow({
   Icon,
   iconClassName,
@@ -1699,7 +1717,7 @@ function MineEntryRow({
       type="button"
       aria-label={ariaLabel}
       onClick={onClick}
-      className="flex min-h-0 w-full flex-1 items-center gap-3 px-3 py-1.5 text-left"
+      className="flex min-h-14 w-full items-center gap-2.5 py-2 text-left"
     >
       <span
         aria-hidden
@@ -1708,60 +1726,40 @@ function MineEntryRow({
         <Icon size={17} aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-semibold leading-snug text-[var(--text)]">
+        <span className="block truncate font-[family-name:var(--font-ledger)] text-[15px] font-semibold leading-tight text-[var(--text)]">
           {title}
         </span>
         <span className="mt-0.5 block truncate text-xs leading-snug text-[var(--dim)]">
           {description}
         </span>
       </span>
+      {title==="关于 Ownly"&&<InstalledVersion />}
       <ChevronRight size={17} aria-hidden className="shrink-0 text-[var(--dim)]" />
     </button>
   );
 }
 
-// grow = 组里行数：一屏高度按行数比例分给三组卡，每行分到的高度
-// 一样，矮屏时行距真压缩（min-h-0），不溢出重叠。
-function MineGroupCard({
-  label,
-  grow,
-  children,
-}: {
-  label: string;
-  grow: number;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      aria-label={label}
-      style={{ flexGrow: grow, flexBasis: 0 }}
-      className="glass card-press flex min-h-0 flex-col rounded-[var(--radius)] px-2 py-1"
-    >
-      <div className="flex min-h-0 flex-1 flex-col divide-y divide-[var(--border)]">
-        {children}
-      </div>
-    </section>
-  );
+function MineGroupCard({label,children}:{label:string;children:ReactNode}){
+  return <section aria-label={label} className="glass rounded-[var(--radius)] px-4 py-2.5">
+    <h2 className="pb-1.5 font-[family-name:var(--font-ledger)] text-[15px] font-semibold leading-tight text-[var(--text)]">{label}</h2>
+    <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">{children}</div>
+  </section>;
 }
 
 // 我的页说明类二级页共用壳：个人与设置 / 分类管理（简单版）/
 // 提醒设置 / 关于 Ownly。内容只写现在真实的状态，没做的功能明确说
 // 之后做，不假装能用。
-function MineInfoPage({
-  page,
-  snapshot,
-  closing,
-  onBack,
-}: {
-  page: MineInfoPageId;
-  snapshot: Snapshot;
-  closing: boolean;
-  onBack: () => void;
-}) {
+// One startup request for the WebView lifetime, shared lock for manual and automatic updates.
+let checkedOnLaunch = false;
+const updateBusy = {current: false};
+function useUpdates(ready: boolean) {
+  const interrupted = useRef(false);
   const [channel, setChannel] = useState<"official" | "test" | null>(null);
-  const updateBusy = useRef(false);
-  const currentVersion = channel === "test" ? "1.0.10-test" : APP_VERSION;
+  const [buildName, setBuildName] = useState("");
   const [releaseBody, setReleaseBody] = useState("");
+  const [switchPair, setSwitchPair] = useState(confirmedPair);
+  const [pairWarning, setPairWarning] = useState("");
+  const [prompt, setPrompt] = useState(false);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [latestRelease, setLatestRelease] = useState<{ version: string; url: string } | null>(null);
   const [updateMessage, setUpdateMessage] = useState("");
@@ -1770,53 +1768,166 @@ function MineInfoPage({
   const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
   useEffect(() => {
     let active = true;
-    void appUpdater.getChannel().then(({ channel: detected }) => {
-      if (active) setChannel(detected);
+    void appUpdater.getChannel().then(({ channel: detected, version }) => {
+      if (active) {
+        setChannel(detected);
+        setBuildName(version ?? "");
+      }
     }).catch(() => {
-      if (active) setChannel("official");
+      if (active) setChannel(null);
     });
     return () => { active = false; };
   }, []);
-  const checkRelease = async (target: "official" | "test") => {
-    if (updateBusy.current || !channel) return;
+  const [packageName, setPackageName] = useState("");
+  const installRelease = async (url: string, source = "") => {
+    if (updateBusy.current) return;
+    updateBusy.current = true;
+    if (source) setLatestRelease(null);
+    setPackageName(source);
+    setUpdateDownloading(true);
+    setDownloadPercent(0);
+    setUpdateMessage("");
+    let listener: PluginListenerHandle | undefined;
+    let listening = true;
+    try {
+      listener = await appUpdater.addListener("downloadProgress", (progress) => {
+        if (listening) setDownloadPercent(progress.percent >= 0 ? progress.percent : null);
+      });
+      await appUpdater.downloadApk({ url });
+    } catch {
+      setUpdateMessage("下载失败，请检查网络");
+      setUpdateDownloading(false);
+      setDownloadPercent(null);
+      updateBusy.current = false;
+      return;
+    } finally {
+      listening = false;
+      await listener?.remove().catch(() => {});
+    }
+    setDownloadPercent(100);
+    setUpdateMessage("下载完成，正在打开系统安装界面…");
+    setUpdateDownloading(false);
+    setUpdateInstalling(true);
+    try {
+      await appUpdater.installApk();
+    } catch {
+      setUpdateMessage("未授予安装权限或无法打开安装界面，请在系统设置中允许安装未知应用后重试");
+    } finally {
+      updateBusy.current = false;
+      setUpdateInstalling(false);
+      setUpdateDownloading(false);
+    }
+  };
+  const checkRelease = async (target: "official" | "test", startup = false) => {
+    if (updateBusy.current || !channel || target !== channel) return;
     updateBusy.current = true;
     setUpdateChecking(true);
-    setLatestRelease(null);
+    setPairWarning("");
     setReleaseBody("");
+    setLatestRelease(null);
     setUpdateMessage("");
     try {
       const endpoint = target === "test"
-        ? "https://api.github.com/repos/yyyao8/Ownly-APK/releases"
+        ? "https://api.github.com/repos/yyyao8/Ownly-APK/releases?per_page=100"
         : "https://api.github.com/repos/yyyao8/Ownly-APK/releases/latest";
-      type Release = {
-        tag_name?: string;
-        prerelease?: boolean;
-        body?: string | null;
-        assets?: Array<{ name?: string; browser_download_url?: string }>;
-      };
       const payload = await requestRelease(endpoint) as Release | Release[];
+      if (betaBuild && target === "test" && channel === "test" && Array.isArray(payload)) {
+        const next = refreshPair(payload, confirmedPair ?? undefined);
+        if (next) {
+          confirmedPair = next;
+          setSwitchPair(next);
+        } else {
+          setPairWarning("未确认新的回退包，保留上次版本。");
+        }
+      }
       const release = target === "test"
-        ? (Array.isArray(payload) ? payload.find((item) => item.prerelease && /-test/i.test(item.tag_name ?? "")) : undefined)
+        ? (Array.isArray(payload) ? normalTest(payload) : undefined)
         : (Array.isArray(payload) ? undefined : payload);
       if (!release) throw new Error("test release not found");
       const tag = release.tag_name?.trim();
+      if (target === "official") {
+        const next = officialUpdate(release, buildName || APP_VERSION);
+        if (startup && (!next || interrupted.current || document.hidden || document.querySelector('[role="dialog"],input:focus,textarea:focus'))) return;
+        if ("body" in release && typeof release.body === "string") setReleaseBody(release.body);
+        setLatestRelease(next);
+        if (!next) setUpdateMessage("已是最新版本");
+        if (startup && next) setPrompt(true);
+        return;
+      }
       if (!tag) throw new Error("missing release tag");
       const version = tag.replace(/^v/i, "");
-      if (target === channel && version === currentVersion) {
+      const installed = channel === "test" && /^\d+\.\d+\.\d+-test$/.test(buildName)
+        ? buildName : `${APP_VERSION}${channel === "test" ? "-test" : ""}`;
+      if (target === channel && version === installed) {
         setUpdateMessage("已是最新版本");
       } else {
         const apk = release.assets?.find((asset) => asset.name?.toLowerCase().endsWith(".apk") && asset.browser_download_url);
         if (!apk?.browser_download_url) throw new Error("release has no APK");
         setLatestRelease({ version, url: apk.browser_download_url });
       }
-      if (target === "official" && typeof release.body === "string") setReleaseBody(release.body);
     } catch {
-      setUpdateMessage("检查失败，请检查网络");
+      if (!startup) setUpdateMessage("检查失败，请检查网络");
     } finally {
       updateBusy.current = false;
       setUpdateChecking(false);
     }
   };
+
+  useEffect(() => {
+    const stop = () => { interrupted.current = true; };
+    window.addEventListener("pointerdown", stop, true);
+    window.addEventListener("keydown", stop, true);
+    return () => {
+      window.removeEventListener("pointerdown", stop, true);
+      window.removeEventListener("keydown", stop, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (!ready || channel !== "official" || checkedOnLaunch || betaBuild) return;
+    checkedOnLaunch = true;
+    void checkRelease(channel, true);
+  }, [ready, channel]);
+  return {prompt, setPrompt, channel, buildName, releaseBody, switchPair, pairWarning, updateChecking, latestRelease, updateMessage, updateDownloading, updateInstalling, downloadPercent, packageName, installRelease, checkRelease};
+}
+
+function UpdateNotice({updates:u}: {updates:ReturnType<typeof useUpdates>}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const busy = u.updateDownloading || u.updateInstalling;
+  const defer = () => { if (!busy) u.setPrompt(false); };
+  useBackDismiss(true, defer);
+  useEffect(() => {
+    const el = dialog.current;
+    el?.showModal();
+    return () => el?.close();
+  }, []);
+  const release = u.latestRelease!;
+  return <dialog ref={dialog} aria-labelledby="update-title" onCancel={e=>{e.preventDefault();defer()}}
+    className="m-auto w-[90vw] max-w-sm rounded-3xl bg-white p-5 text-[var(--text)] shadow-xl backdrop:bg-black/25">
+    <h2 id="update-title" className="font-[family-name:var(--font-ledger)] text-lg font-semibold">发现新版本 v{release.version}</h2>
+    <p className="my-2 text-xs text-[var(--dim)]">当前版本 v{u.buildName || APP_VERSION}</p>
+    <div className="max-h-[42dvh] overflow-y-auto"><ReleaseNotes body={u.releaseBody}/></div>
+    <p role="status" className="mt-3 text-sm">{u.updateDownloading ? "正在下载…" + (u.downloadPercent == null ? "" : u.downloadPercent+"%") : u.updateMessage}</p>
+    <div className="mt-4 grid grid-cols-2 gap-3 text-sm font-semibold">
+      <button disabled={busy} onClick={defer} className="rounded-2xl bg-[var(--surface-alt)] py-3 disabled:opacity-60">稍后</button>
+      <button disabled={busy} onClick={()=>void u.installRelease(release.url)} className="rounded-2xl bg-[var(--accent)] py-3 text-white disabled:opacity-60">立即更新</button>
+    </div>
+  </dialog>;
+}
+
+function MineInfoPage({
+  updates,
+  page,
+  snapshot,
+  closing,
+  onBack,
+}: {
+  updates: ReturnType<typeof useUpdates>;
+  page: MineInfoPageId;
+  snapshot: Snapshot;
+  closing: boolean;
+  onBack: () => void;
+}) {
+  const {channel, buildName, releaseBody, switchPair, pairWarning, updateChecking, latestRelease, updateMessage, updateDownloading, updateInstalling, downloadPercent, packageName, installRelease, checkRelease} = updates;
   const config = {
     profile: { title: "个人与设置", Icon: CircleUserRound, iconClassName: "text-[#3e7cb1]" },
     categories: { title: "分类管理", Icon: Tags, iconClassName: "text-[var(--amber)]" },
@@ -1839,8 +1950,9 @@ function MineInfoPage({
       <section aria-label={config.title} className="glass rounded-[var(--radius)] p-5">
         {page === "profile" ? (
           <>
+            <ProfileAccount />
             <p className={noteClass}>
-              账户、偏好与数据都在「我的」下面的分组里管理：账户和分类在第一组，数据同步、备份、导入导出都在第二组的「数据管理」里，提醒和关于在第三组。
+              在「我的」可管理账户与偏好。同步设置请进入同步中心，备份、恢复与导入导出说明请进入备份中心。
             </p>
             <div className="mt-4 grid grid-cols-2 gap-3 text-center">
               <div className="rounded-2xl bg-[var(--surface-alt)] px-3 py-3">
@@ -1918,7 +2030,7 @@ function MineInfoPage({
             </p>
             <div className="mt-4 flex items-center justify-between rounded-2xl bg-[var(--surface-alt)] px-4 py-3">
               <span className="text-sm text-[var(--dim)]">当前版本</span>
-              <span className="text-sm font-semibold text-[var(--text)]">v{currentVersion}</span>
+              <span className="text-sm font-semibold text-[var(--text)]">v{buildName || APP_VERSION}</span>
             </div>
             <button
               type="button"
@@ -1929,17 +2041,47 @@ function MineInfoPage({
               <RefreshCw size={16} className={updateChecking ? "animate-spin" : ""} aria-hidden />
               {updateChecking ? "检查中…" : "检查更新"}
             </button>
-            {channel === "official" ? (
-              <button
-                type="button"
-                disabled={!channel || updateChecking || updateDownloading || updateInstalling}
-                onClick={() => void checkRelease("test")}
-                className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--surface-alt)] px-4 py-3 text-sm font-semibold text-[var(--accent)] transition disabled:opacity-60"
-              >
-                下载测试版
-              </button>
-            ) : null}
+            {betaBuild && channel === "test" && (
+              <div className="mt-3 space-y-2">
+                <button type="button" disabled className="flex w-full justify-between rounded-2xl bg-[var(--surface-alt)] px-4 py-3 text-sm text-[var(--dim)]">
+                  <span>云端实验包</span><span>暂无安装包</span>
+                </button>
+                {switchPair?.packages.map(pkg => (
+                  <button
+                    key={pkg.file}
+                    type="button"
+                    disabled={updateChecking || updateDownloading || updateInstalling}
+                    onClick={() => void installRelease(
+                      pkg.url, pkg.name,
+                    )}
+                    className="flex w-full flex-wrap items-center justify-between gap-1 rounded-2xl bg-[var(--accent-soft)] px-4 py-3 text-sm text-[var(--accent)] disabled:opacity-60"
+                  >
+                    <span className="flex items-center gap-2 font-semibold">
+                      <Download size={16} aria-hidden />{pkg.name}
+                    </span>
+                    <span className="break-all text-xs tabular-nums">v{pkg.version}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {pairWarning && <p role="status" className="mt-2 text-xs text-[var(--dim)]">{pairWarning}</p>}
             {updateMessage ? <p role="status" className="mt-3 text-sm text-[var(--dim)]">{updateMessage}</p> : null}
+            {packageName && updateDownloading && (
+              <p className="mt-3 text-sm text-[var(--dim)]">正在下载{packageName}</p>
+            )}
+            {updateDownloading ? (
+              <div className="mt-3" aria-live="polite">
+                <div className="h-2 overflow-hidden rounded-full bg-[var(--border)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] transition-[width]"
+                    style={{ width: `${downloadPercent ?? 8}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-xs text-[var(--dim)]">
+                  {downloadPercent === null ? "正在下载…" : `下载进度 ${downloadPercent}%`}
+                </p>
+              </div>
+            ) : null}
             {!latestRelease && <ReleaseNotes body={releaseBody} />}
             {latestRelease ? (
               <div role="status" className="mt-3 rounded-2xl bg-[var(--surface-alt)] p-4">
@@ -1948,60 +2090,11 @@ function MineInfoPage({
                 <button
                   type="button"
                   disabled={updateDownloading || updateInstalling}
-                  onClick={async () => {
-                    if (updateBusy.current) return;
-                    updateBusy.current = true;
-                    setUpdateDownloading(true);
-                    setDownloadPercent(0);
-                    setUpdateMessage("");
-                    let listener: PluginListenerHandle | undefined;
-                    let listening = true;
-                    try {
-                      listener = await appUpdater.addListener("downloadProgress", (progress) => {
-                        if (listening) setDownloadPercent(progress.percent >= 0 ? progress.percent : null);
-                      });
-                      await appUpdater.downloadApk({ url: latestRelease.url });
-                    } catch {
-                      setUpdateMessage("下载失败，请检查网络");
-                      setUpdateDownloading(false);
-                      setDownloadPercent(null);
-                      updateBusy.current = false;
-                      return;
-                    } finally {
-                      listening = false;
-                      await listener?.remove().catch(() => {});
-                    }
-                    setDownloadPercent(100);
-                    setUpdateMessage("下载完成，正在打开系统安装界面…");
-                    setUpdateDownloading(false);
-                    setUpdateInstalling(true);
-                    try {
-                      await appUpdater.installApk();
-                    } catch {
-                      setUpdateMessage("未授予安装权限或无法打开安装界面，请在系统设置中允许安装未知应用后重试");
-                    } finally {
-                      updateBusy.current = false;
-                      setUpdateInstalling(false);
-                      setUpdateDownloading(false);
-                    }
-                  }}
+                  onClick={() => void installRelease(latestRelease.url)}
                   className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-60"
                 >
                   <Download size={16} aria-hidden />{updateDownloading ? "正在下载…" : updateInstalling ? "等待安装授权…" : "下载更新"}
                 </button>
-                {updateDownloading ? (
-                  <div className="mt-3" aria-live="polite">
-                    <div className="h-2 overflow-hidden rounded-full bg-[var(--border)]">
-                      <div
-                        className="h-full rounded-full bg-[var(--accent)] transition-[width]"
-                        style={{ width: `${downloadPercent ?? 8}%` }}
-                      />
-                    </div>
-                    <p className="mt-1 text-xs text-[var(--dim)]">
-                      {downloadPercent === null ? "正在下载…" : `下载进度 ${downloadPercent}%`}
-                    </p>
-                  </div>
-                ) : null}
               </div>
             ) : null}
           </>
@@ -2042,6 +2135,7 @@ function DataManageSection({
 }
 
 function DataManagePage({
+  backup,
   fetchedAt,
   source,
   syncNote,
@@ -2050,6 +2144,7 @@ function DataManagePage({
   closing,
   onBack,
 }: {
+  backup:boolean;
   fetchedAt: string | null;
   source: "database" | "cache" | "local" | null;
   syncNote: string | null;
@@ -2060,7 +2155,7 @@ function DataManagePage({
 }) {
   return (
     <SubPage
-      title="数据管理"
+      title={backup?"备份中心":"同步中心"}
       Icon={Database}
       iconClassName="text-[var(--accent)]"
       closing={closing}
@@ -2068,11 +2163,12 @@ function DataManagePage({
       backLabel="返回我的"
     >
       <div className="space-y-4">
-        <DataManageSection
+        {!backup?<DataManageSection
           Icon={Database}
           iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
           title="数据同步"
         >
+          <SyncPanel />
           <p className="text-sm leading-relaxed text-[var(--dim)]">
             数据保存在手机本地，这里改动后会立即保存。
             <br />
@@ -2107,14 +2203,15 @@ function DataManagePage({
               {syncNote}
             </p>
           ) : null}
-        </DataManageSection>
+        </DataManageSection>:<>
         <DataManageSection
           Icon={Save}
           iconClassName="bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
           title="备份与恢复"
         >
+          <SyncPanel backup />
           <p className="text-sm leading-relaxed text-[var(--dim)]">
-            备份本地数据、从备份恢复，功能之后再做。
+            登录后可查看最近两份云端历史。每个账号仅保留一份本机备份，下载或恢复时用替换前的账本更新。原本地账本保持独立。
             <br />
             卸载应用或清除应用数据会移除本地账本。
           </p>
@@ -2129,7 +2226,7 @@ function DataManagePage({
             <br />
             导入导出功能完成前，建议换机前先保留旧设备上的应用数据。
           </p>
-        </DataManageSection>
+        </DataManageSection></>}
       </div>
     </SubPage>
   );
@@ -5470,6 +5567,7 @@ function RecordEditForm({
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const {api} = useBook();
   const queryClient = useQueryClient();
   const accounts = activeAccounts(snapshot);
   const [type, setType] = useState<RecordType>(
@@ -7811,11 +7909,7 @@ function CategorySharePage({
 // 统计 = 支出 / 收入切换（默认支出：records 支出， 周/月/年，点树状图
 // 进二级页「分类占比」看占比条；收入为两张卡：工资入账简版 + 收入
 // 统计简版，工资与记账收入分开不合并，无二级页）;
-// 我的 = 个人与设置卡 + 三组分组列表（icon left, title over a
-// one-line truncated description, chevron right), each row opening
-// its own 二级页（账户管理 / 分类管理 / 隐藏显示 / 小组件预览 /
-// 数据管理（数据同步 / 备份与恢复 / 导入导出）/ 提醒设置 / 关于 Ownly），
-// 一屏定高完整显示不滑动（.page-fit，各组按行数比例分高度）。
+// 我的沿用共享标题栏，个人信息、同步卡和两组入口随整页滚动。
 // The old 分期 tab (installment repayment + 订阅 list) has no menu
 // entry; its installment section now serves as the 分期明细二级页，
 // and the 订阅 section stays in place so it can come back.
@@ -7886,6 +7980,7 @@ function BottomNav({
 }
 
 export function App() {
+  const {api,account,opened,switchTo} = useBook();
   const queryClient = useQueryClient();
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>("overview");
@@ -7935,7 +8030,7 @@ export function App() {
   const [subPage, setSubPage] = useState<
     | "installments"
     | "salary"
-    | "data"
+    | "data" | "backup"
     | "widget"
     | "visibility"
     | "accounts"
@@ -7955,7 +8050,7 @@ export function App() {
     page:
       | "installments"
       | "salary"
-      | "data"
+      | "data" | "backup"
       | "widget"
       | "visibility"
       | "accounts"
@@ -7996,6 +8091,7 @@ export function App() {
   const exitToastTimer = useRef<number | null>(null);
   const [exitToast, setExitToast] = useState(false);
   backActionRef.current = () => {
+    if(cancelManualLogin())return;
     const topDismissal = backDismissals[backDismissals.length - 1];
     if (topDismissal) {
       exitArmedUntil.current = 0;
@@ -8040,6 +8136,7 @@ export function App() {
     if (subTimer.current !== null) window.clearTimeout(subTimer.current);
     setSubPage(null);
     setSubClosing(false);
+    if(tab==="mine"||id==="mine")window.scrollTo(0,0);
     setTab(id);
   };
   // The二级页 scrolls itself; lock the page behind it while it is up.
@@ -8055,6 +8152,7 @@ export function App() {
   const snapshotQuery = useQuery({
     queryKey: ["finance-snapshot"],
     queryFn: () => api.getSnapshot({}),
+    ...(opened ? { networkMode: "always" as const } : {}),
   });
 
   useEffect(() => {
@@ -8076,6 +8174,13 @@ export function App() {
     onError: () => setSyncNote("刷新没成功，稍后再点一次试试"),
   });
 
+  // Keep the same recovery screen until the existing account query settles.
+  useEffect(()=>{
+    if(opened && !snapshotQuery.isPending)opened(snapshotQuery.isSuccess);
+  },[opened,snapshotQuery.isPending,snapshotQuery.isSuccess]);
+  const updates = useUpdates(!opened && Boolean(snapshotQuery.data?.snapshot));
+  if(opened)return null;
+
   const data = snapshotQuery.data;
   const snapshot = data?.snapshot ?? null;
   const ov: OverviewInfo = snapshot
@@ -8096,32 +8201,28 @@ export function App() {
 
   return (
     <div className="min-h-screen">
+      {updates.prompt && updates.latestRelease && <UpdateNotice updates={updates}/>}
       {exitToast ? (
         <div className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] left-1/2 z-[100] -translate-x-1/2 rounded-full bg-[var(--text)] px-4 py-2 text-sm text-white shadow-lg" role="status">
           再滑一次退出
         </div>
       ) : null}
-      {tab !== "mine" ? (
-        <header className="fixed inset-x-0 top-[env(safe-area-inset-top)] z-10 h-14 px-4 pt-2">
-          <div className="glass mx-auto flex h-full max-w-2xl items-center rounded-2xl px-4">
-            <h1 className="font-[family-name:var(--font-ledger)] text-lg font-semibold text-[var(--text)]">
-              {TABS.find((item) => item.id === tab)?.label}
-            </h1>
-          </div>
-        </header>
-      ) : null}
+      <header className="fixed inset-x-0 top-[env(safe-area-inset-top)] z-10 h-14 px-4 pt-2">
+        <div className="glass mx-auto flex h-full max-w-2xl items-center rounded-2xl px-4">
+          <h1 className="font-[family-name:var(--font-ledger)] text-lg font-semibold text-[var(--text)]">
+            {TABS.find((item) => item.id === tab)?.label}
+          </h1>
+          {account&&tab!=="mine"&&<button className="ml-auto max-w-[65%] truncate text-xs text-[var(--accent)]" onClick={()=>openSubPage("data")}>{account.session.email} · 同步中心</button>}
+        </div>
+      </header>
       <main
-        className={`mx-auto w-full max-w-2xl px-4 ${
-          tab === "mine"
-            ? "pt-5"
-            : "pt-[calc(5rem+env(safe-area-inset-top))]"
-        } ${
-          tab === "overview" || tab === "savings"
-            ? // 总览 / 账户高度不够时整页滑动，底部留出菜单的高度，
+        className={`mx-auto w-full max-w-2xl px-4 pt-[calc(5rem+env(safe-area-inset-top))] ${
+          tab === "overview" || tab === "savings" || tab === "mine"
+            ? // 总览 / 账户 / 我的高度不够时整页滑动，底部留出菜单的高度，
               // 滑到底最后一张卡不被菜单遮住（见 .page-fit-grow）。
               "pb-[calc(5rem+max(0.75rem,env(safe-area-inset-bottom)))]"
-            : tab === "records" || tab === "stats" || tab === "mine"
-              ? // 记账 / 统计 / 我的都是一屏定高（.page-fit 已给底部
+            : tab === "records" || tab === "stats"
+              ? // 记账 / 统计都是一屏定高（.page-fit 已给底部
                 // 菜单留出高度），main 不再加底部内边距，免得整页
                 // 被撑高又能滑动。
                 "pb-0"
@@ -8540,36 +8641,27 @@ export function App() {
                 </div>
               ) : null}
               {tab === "mine" ? (
-                <div className="page-fit flex flex-col gap-2.5">
-                  {/* 个人与设置：顶部整卡，点进说明页看账本概况和分组
-                      指引（草图顶部中间头像不要，用小图标）。高度按
-                      1.15 行的比例分，和下面每行差不多高、略大一点。 */}
-                  <button
-                    type="button"
-                    aria-label="个人与设置，管理账户、偏好与数据"
-                    onClick={() => openSubPage("profile")}
-                    style={{ flexGrow: 1.15, flexBasis: 0 }}
-                    className="glass card-press flex min-h-0 w-full items-center gap-3 rounded-[var(--radius)] px-5 py-2 text-left"
-                  >
-                    <span
-                      aria-hidden
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
-                    >
-                      <CircleUserRound size={23} aria-hidden />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-[family-name:var(--font-ledger)] text-lg font-semibold leading-snug text-[var(--text)]">
-                        个人与设置
+                <div className="flex flex-col gap-2.5" data-mine>
+                  <section className="glass rounded-[var(--radius)] px-4 py-2.5" aria-label="账本概况">
+                    <button type="button" aria-label={account?"个人与设置，管理账户、偏好与数据":"登录或注册"}
+                      onClick={()=>account?openSubPage("profile"):switchTo()} className="flex w-full items-center gap-3 pb-2.5 text-left">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]"><UserRound size={22} strokeWidth={1.7}/></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-[family-name:var(--font-ledger)] text-[15px] font-semibold leading-tight text-[var(--text)]">{account?.session.email??"登录或注册"}</span>
+                        <span className="mt-1 block text-xs text-[var(--dim)]">{account?"已登录 · 云端账本":"未登录 · 仅本地使用"}</span>
                       </span>
-                      <span className="mt-0.5 block truncate text-xs leading-snug text-[var(--dim)]">
-                        管理账户、偏好与数据
-                      </span>
-                    </span>
-                    <ChevronRight size={18} aria-hidden className="shrink-0 text-[var(--dim)]" />
-                  </button>
-                  <MineGroupCard label="账户与偏好" grow={4}>
+                      <ChevronRight size={17} className="shrink-0 text-[var(--dim)]"/>
+                    </button>
+                    <dl className="grid grid-cols-3 border-t border-[var(--border)] pt-2 text-center">
+                      {[["记账天数",new Set((snapshot.records??[]).map(row=>row.date).filter(Boolean)).size],
+                        ["资金账户",activeAccounts(snapshot).length],["记账流水",snapshot.records?.length??0]].map(([name,count])=>
+                        <div key={name} className="flex flex-col-reverse"><dt className="text-xs text-[var(--dim)]">{name}</dt><dd className="font-[family-name:var(--font-ledger)] text-[22px] font-semibold leading-tight tabular-nums">{count}</dd></div>)}
+                    </dl>
+                  </section>
+                  <SyncCard sync={()=>openSubPage("data")} backup={()=>openSubPage("backup")} refresh={()=>refresh.mutate()} refreshing={refresh.isPending}/>
+                  <MineGroupCard label="账户与偏好">
                     <MineEntryRow
-                      Icon={Landmark}
+                      Icon={Wallet}
                       iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
                       title="账户管理"
                       description="管理资金账户、卡片与余额"
@@ -8577,7 +8669,7 @@ export function App() {
                       onClick={() => openSubPage("accounts")}
                     />
                     <MineEntryRow
-                      Icon={Tags}
+                      Icon={LayoutGrid}
                       iconClassName="bg-[var(--amber-soft)] text-[var(--amber)]"
                       title="分类管理"
                       description="自定义收支分类与图标"
@@ -8586,14 +8678,14 @@ export function App() {
                     />
                     <MineEntryRow
                       Icon={Eye}
-                      iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
+                      iconClassName="bg-purple-100 text-purple-900"
                       title="隐藏显示"
                       description="管理金额显示、卡片可见性"
                       ariaLabel="隐藏显示，管理各卡片金额默认状态"
                       onClick={() => openSubPage("visibility")}
                     />
                     <MineEntryRow
-                      Icon={LayoutGrid}
+                      Icon={Layers}
                       iconClassName="bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
                       title="小组件预览"
                       description="查看桌面小组件样式与效果"
@@ -8601,20 +8693,10 @@ export function App() {
                       onClick={() => openSubPage("widget")}
                     />
                   </MineGroupCard>
-                  <MineGroupCard label="数据管理" grow={1}>
-                    <MineEntryRow
-                      Icon={Database}
-                      iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
-                      title="数据管理"
-                      description="数据同步、备份与恢复、导入导出"
-                      ariaLabel="数据管理，查看数据同步、备份与恢复、导入导出"
-                      onClick={() => openSubPage("data")}
-                    />
-                  </MineGroupCard>
-                  <MineGroupCard label="提醒与关于" grow={2}>
+                  <MineGroupCard label="提醒与关于">
                     <MineEntryRow
                       Icon={Bell}
-                      iconClassName="bg-[var(--amber-soft)] text-[var(--amber)]"
+                      iconClassName="bg-rose-100 text-rose-700"
                       title="提醒设置"
                       description="记账提醒、账单到期等通知"
                       ariaLabel="提醒设置，查看提醒说明"
@@ -8622,16 +8704,14 @@ export function App() {
                     />
                     <MineEntryRow
                       Icon={Info}
-                      iconClassName="bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
+                      iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
                       title="关于 Ownly"
-                      description="版本信息、更新与使用帮助"
+                      description="版本信息与检查更新"
                       ariaLabel="关于 Ownly，查看版本信息"
                       onClick={() => openSubPage("about")}
                     />
                   </MineGroupCard>
-                  <p className="shrink-0 px-2 text-center text-[11px] leading-snug text-[var(--dim)]">
-                    账本和设置保存在这台手机上；目前不提供云端同步或自动备份。
-                  </p>
+
                 </div>
               ) : null}
             </div>
@@ -8650,8 +8730,8 @@ export function App() {
                 onBack={closeSubPage}
               />
             ) : null}
-            {subPage === "data" ? (
-              <DataManagePage
+            {subPage === "data" || subPage === "backup" ? (
+              <DataManagePage backup={subPage==="backup"}
                 fetchedAt={data?.fetchedAt ?? null}
                 source={data?.source ?? null}
                 syncNote={syncNote}
@@ -8712,6 +8792,7 @@ export function App() {
             subPage === "reminders" ||
             subPage === "about" ? (
               <MineInfoPage
+                updates={updates}
                 page={subPage}
                 snapshot={snapshot}
                 closing={subClosing}
