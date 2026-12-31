@@ -7,6 +7,8 @@ const gateway = "/functions/v1/ownly-sync";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class SyncError extends Error {}
+export class Conflict extends SyncError {}
+export class Unavailable extends SyncError {}
 class Expired extends SyncError {}
 
 async function send(path: string, method: "POST", token?: string, body?: object, cancel?:AbortSignal) {
@@ -20,7 +22,7 @@ async function send(path: string, method: "POST", token?: string, body?: object,
     referrerPolicy: "no-referrer", signal: cancel && AbortSignal.any ? AbortSignal.any([cancel,timeout]) : timeout,
   });
   if (!response.ok) {
-    if (response.status === 409) throw new SyncError("其他设备已更新，双方数据均保留，请重新核对。");
+    if (response.status === 409) throw new Conflict("其他设备已更新，双方数据均保留，请重新核对。");
     if (response.status === 429) throw new SyncError("请求过多，请稍后再试。");
     if (path === "/auth/v1/verify") throw new SyncError("验证码无效或已过期，请检查邮件或重新发送。");
     if (path === "/auth/v1/signup" || path === "/auth/v1/resend")
@@ -30,7 +32,7 @@ async function send(path: string, method: "POST", token?: string, body?: object,
     if (response.status === 401) throw new Expired("登录已过期，请重新登录。");
     if (response.status === 403) throw new SyncError("账本权限或归属已变化，请退出并核对。");
     if (response.status === 404) throw new SyncError("同步服务尚未部署。");
-    if (response.status >= 500) throw new SyncError("服务暂不可用，请核对网关配置和数据库权限。");
+    if (response.status >= 500) throw new Unavailable("服务暂不可用，请核对网关配置和数据库权限。");
     throw new SyncError("同步请求未通过校验。");
   }
   return response;
@@ -94,9 +96,12 @@ async function openSession(initial:Grant,remember:boolean,expected?:string,repor
         await forget();
         void logout(current.access_token).catch(()=>{});
       },
-      request:async(body:object)=>{
+      request:async(body:object,signal?:AbortSignal)=>{
         if(closed)throw new SyncError("请重新登录。");
-        const call=()=>send(gateway,"POST",current.access_token,{...body,ledger:route.ledger});
+        const call=()=>{
+          signal?.throwIfAborted();
+          return send(gateway,"POST",current.access_token,{...body,ledger:route.ledger},signal);
+        };
         let res:Response;
         try{res=await call()}
         catch(e){

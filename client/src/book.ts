@@ -33,7 +33,7 @@ export async function digest(payload:string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
     n=>n.toString(16).padStart(2,"0")).join("");
 }
-export type State={seq:number; book:DbData; base:number; synced:string; dirty:boolean; backupTime?:{id:number;at:string}; backups:number[]};
+export type State={seq:number; book:DbData; base:number; synced:string; dirty:boolean; editSeq?:number; lastSync?:{base:number;at:string}; backupTime?:{id:number;at:string}; backups:number[]};
 export function storeFor(session:Session){
   // No changes to the original database or widget receipts.
   const name="ownly-account-v1-"+session.owner+"-"+session.ledger;
@@ -82,6 +82,11 @@ export function storeFor(session:Session){
   }
   async function save(current:State,changes:Partial<Pick<State,"book"|"base"|"synced"|"dirty">>,backup=false){
     const next={...current,...changes,seq:current.seq+1};
+    // Restored snapshots and edits from older clients require explicit review.
+    const reviewOnly=current.dirty&&current.editSeq!==current.seq;
+    next.editSeq=changes.dirty&&!backup&&!reviewOnly?next.seq:undefined;
+    if(!next.dirty && changes.synced && changes.base)
+      next.lastSync={base:next.base,at:new Date().toISOString()};
     encode(next.book);
     return tx<State>((s,done)=>{
       const q=s.get("current");
@@ -155,7 +160,7 @@ export async function push(session:Session,store:Store,state:State,review:Remote
   // Never write a stale local image on top of a remote edit without a separate conflict decision.
   const reply=await session.request({action:"push",base:review.head,digest:hash,payload});
   const saved=await check(reply,review.head+1);
-  requireValid(saved.hash===hash);
+  requireValid(saved.hash===hash && saved.revision===saved.head);
   return store.save(current,{book,base:saved.revision,synced:hash,dirty:false});
 }
 export async function pull(session:Session,store:Store,state:State,review:Remote){
@@ -163,6 +168,6 @@ export async function pull(session:Session,store:Store,state:State,review:Remote
   if(review.revision<=now.head-3)throw new SyncError("该云端备份已过期，请重新检查并同步。");
   requireValid(review.head===now.head && review.revision>0);
   const selected=review.revision===now.head?now:await remote(session,review.revision);
-  requireValid(selected.hash===review.hash);
+  requireValid(selected.hash===review.hash && selected.head===now.head);
   return store.save(state,{book:selected.book,base:now.head,synced:now.hash,dirty:now.hash!==selected.hash},true);
 }

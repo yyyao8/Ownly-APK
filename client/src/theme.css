@@ -397,3 +397,8 @@ html[data-hatch-view="widget"][data-hatch-size="watch_round"] {
   --amber: #eda93f;
   --clay: #e58a72;
 }
+
+.glass.mine-panel {
+  background: linear-gradient(148deg,rgba(246,255,254,.8),rgba(220,247,243,.62));
+  box-shadow: 0 7px 18px rgba(37,134,135,.1),inset 0 1px 1px #fff;
+}

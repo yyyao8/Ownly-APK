@@ -1,11 +1,11 @@
 import { cancelManualLogin } from "./Login";
-import { ProfileAccount, SyncPanel, useBook } from "./Sync";
+import { ProfileAccount, SyncCard, SyncPanel, useBook } from "./Sync";
 import { bundledPair, normalTest, refreshPair, type Release } from "./packageChannels";
 import { requestRelease } from "./releaseRequest";
 import { useMonthPlaceholder } from "./monthPlaceholder";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowRightLeft,
+  UserRound, Layers, ArrowRightLeft,
   Banknote,
   Bell,
   Bus,
@@ -74,7 +74,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.5";
+const APP_VERSION = "1.1.6";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -1649,18 +1649,21 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
   closing: boolean;
   onBack: () => void;
 }) {
+  const {account}=useBook();
   const [transparent, setTransparent] = useState(false);
   const [images, setImages] = useState<string[] | null>(null);
   useEffect(() => {
     let live = true;
+    if(account)return;
     widget.preview({ transparent }).then(({ images }) => { if (live) setImages(images); })
       .catch(() => { if (live) setImages([]); });
     return () => { live = false; };
-  }, [fetchedAt, transparent]);
+  }, [account,fetchedAt, transparent]);
   return (
     <SubPage title="小组件预览" Icon={LayoutGrid} iconClassName="text-[#3e7cb1]"
       closing={closing} onBack={onBack} backLabel="返回我的">
       <section className="rounded-3xl bg-[#edf7fa] px-4 py-5 text-[#193447]">
+        {account?<p className="text-sm">桌面小组件只读取和记录到原本地账本，不会同步当前账号。为保护隐私，请在「仅本地使用」模式查看实时预览。</p>:<>
         <p className="text-sm">点击桌面卡片选择余额账户，点眼睛隐藏金额，点加号直接记账。本月收支统计全部账户。</p>
         <div className="mt-4 flex justify-center gap-2">
           {["纯白背景","透明玻璃"].map((name,i) => (
@@ -1675,7 +1678,7 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
                 src={src} alt="桌面组件实时预览" />
               <figcaption className="mt-2 text-sm">{["小尺寸 2×2","中尺寸 4×2","大尺寸 4×4"][i]}</figcaption>
             </figure>
-          ))}
+          ))}</>}
       </section>
     </SubPage>
   );
@@ -1683,6 +1686,13 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
 
 type MineInfoPageId = "profile" | "categories" | "reminders" | "about";
 
+function InstalledVersion(){
+  const [name,setName]=useState("");
+  useEffect(()=>{
+    void appUpdater.getChannel().then(({version,channel})=>setName(version||APP_VERSION+(channel==="test"?"-test":""))).catch(()=>{});
+  },[]);
+  return name?<span className="shrink-0 text-xs text-[var(--dim)]">v{name}</span>:null;
+}
 function MineEntryRow({
   Icon,
   iconClassName,
@@ -1703,7 +1713,7 @@ function MineEntryRow({
       type="button"
       aria-label={ariaLabel}
       onClick={onClick}
-      className="flex min-h-0 w-full flex-1 items-center gap-3 px-3 py-1.5 text-left"
+      className="flex min-h-14 w-full items-center gap-2.5 px-2 py-2 text-left"
     >
       <span
         aria-hidden
@@ -1719,33 +1729,17 @@ function MineEntryRow({
           {description}
         </span>
       </span>
+      {title==="关于 Ownly"&&<InstalledVersion />}
       <ChevronRight size={17} aria-hidden className="shrink-0 text-[var(--dim)]" />
     </button>
   );
 }
 
-// grow = 组里行数：一屏高度按行数比例分给三组卡，每行分到的高度
-// 一样，矮屏时行距真压缩（min-h-0），不溢出重叠。
-function MineGroupCard({
-  label,
-  grow,
-  children,
-}: {
-  label: string;
-  grow: number;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      aria-label={label}
-      style={{ flexGrow: grow, flexBasis: 0 }}
-      className="glass card-press flex min-h-0 flex-col rounded-[var(--radius)] px-2 py-1"
-    >
-      <div className="flex min-h-0 flex-1 flex-col divide-y divide-[var(--border)]">
-        {children}
-      </div>
-    </section>
-  );
+function MineGroupCard({label,children}:{label:string;children:ReactNode}){
+  return <section aria-label={label} className="glass mine-panel rounded-[var(--radius)] p-2">
+    <h2 className="px-1.5 pb-2 pt-0.5 text-base font-semibold">{label}</h2>
+    <div className="divide-y divide-teal-900/10 rounded-2xl bg-white/40 px-1">{children}</div>
+  </section>;
 }
 
 // 我的页说明类二级页共用壳：个人与设置 / 分类管理（简单版）/
@@ -1893,7 +1887,7 @@ function MineInfoPage({
           <>
             <ProfileAccount />
             <p className={noteClass}>
-              账户、偏好与数据都在「我的」下面的分组里管理：账户和分类在第一组，数据同步、备份、导入导出都在第二组的「数据管理」里，提醒和关于在第三组。
+              在「我的」可管理账户与偏好。同步设置请进入同步中心，备份、恢复与导入导出说明请进入备份中心。
             </p>
             <div className="mt-4 grid grid-cols-2 gap-3 text-center">
               <div className="rounded-2xl bg-[var(--surface-alt)] px-3 py-3">
@@ -2084,6 +2078,7 @@ function DataManageSection({
 }
 
 function DataManagePage({
+  backup,
   fetchedAt,
   source,
   syncNote,
@@ -2092,6 +2087,7 @@ function DataManagePage({
   closing,
   onBack,
 }: {
+  backup:boolean;
   fetchedAt: string | null;
   source: "database" | "cache" | "local" | null;
   syncNote: string | null;
@@ -2102,7 +2098,7 @@ function DataManagePage({
 }) {
   return (
     <SubPage
-      title="数据管理"
+      title={backup?"备份中心":"同步中心"}
       Icon={Database}
       iconClassName="text-[var(--accent)]"
       closing={closing}
@@ -2110,7 +2106,7 @@ function DataManagePage({
       backLabel="返回我的"
     >
       <div className="space-y-4">
-        <DataManageSection
+        {!backup?<DataManageSection
           Icon={Database}
           iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
           title="数据同步"
@@ -2150,15 +2146,15 @@ function DataManagePage({
               {syncNote}
             </p>
           ) : null}
-        </DataManageSection>
+        </DataManageSection>:<>
         <DataManageSection
           Icon={Save}
           iconClassName="bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
           title="备份与恢复"
         >
-          <div id="account-backup" />
+          <SyncPanel backup />
           <p className="text-sm leading-relaxed text-[var(--dim)]">
-            可在上方检查同步并查看最近两份云端历史。每个账号仅保留一份本机备份，下载或恢复时用替换前的账本更新。原本地账本保持独立。
+            登录后可查看最近两份云端历史。每个账号仅保留一份本机备份，下载或恢复时用替换前的账本更新。原本地账本保持独立。
             <br />
             卸载应用或清除应用数据会移除本地账本。
           </p>
@@ -2173,7 +2169,7 @@ function DataManagePage({
             <br />
             导入导出功能完成前，建议换机前先保留旧设备上的应用数据。
           </p>
-        </DataManageSection>
+        </DataManageSection></>}
       </div>
     </SubPage>
   );
@@ -7981,7 +7977,7 @@ export function App() {
   const [subPage, setSubPage] = useState<
     | "installments"
     | "salary"
-    | "data"
+    | "data" | "backup"
     | "widget"
     | "visibility"
     | "accounts"
@@ -8001,7 +7997,7 @@ export function App() {
     page:
       | "installments"
       | "salary"
-      | "data"
+      | "data" | "backup"
       | "widget"
       | "visibility"
       | "accounts"
@@ -8087,6 +8083,7 @@ export function App() {
     if (subTimer.current !== null) window.clearTimeout(subTimer.current);
     setSubPage(null);
     setSubClosing(false);
+    if(tab==="mine"||id==="mine")window.scrollTo(0,0);
     setTab(id);
   };
   // The二级页 scrolls itself; lock the page behind it while it is up.
@@ -8161,21 +8158,21 @@ export function App() {
             <h1 className="font-[family-name:var(--font-ledger)] text-lg font-semibold text-[var(--text)]">
               {TABS.find((item) => item.id === tab)?.label}
             </h1>
-            {account&&<button className="ml-auto max-w-[65%] truncate text-xs text-[var(--accent)]" onClick={()=>openSubPage("data")}>{account.session.email} · 手动同步</button>}
+            {account&&<button className="ml-auto max-w-[65%] truncate text-xs text-[var(--accent)]" onClick={()=>openSubPage("data")}>{account.session.email} · 同步中心</button>}
           </div>
         </header>
       ) : null}
       <main
         className={`mx-auto w-full max-w-2xl px-4 ${
           tab === "mine"
-            ? "pt-5"
+            ? "pt-[calc(1.25rem+env(safe-area-inset-top))]"
             : "pt-[calc(5rem+env(safe-area-inset-top))]"
         } ${
-          tab === "overview" || tab === "savings"
+          tab === "overview" || tab === "savings" || tab === "mine"
             ? // 总览 / 账户高度不够时整页滑动，底部留出菜单的高度，
               // 滑到底最后一张卡不被菜单遮住（见 .page-fit-grow）。
               "pb-[calc(5rem+max(0.75rem,env(safe-area-inset-bottom)))]"
-            : tab === "records" || tab === "stats" || tab === "mine"
+            : tab === "records" || tab === "stats"
               ? // 记账 / 统计 / 我的都是一屏定高（.page-fit 已给底部
                 // 菜单留出高度），main 不再加底部内边距，免得整页
                 // 被撑高又能滑动。
@@ -8595,36 +8592,26 @@ export function App() {
                 </div>
               ) : null}
               {tab === "mine" ? (
-                <div className="page-fit flex flex-col gap-2.5">
-                  {/* 个人与设置：顶部整卡，点进说明页看账本概况和分组
-                      指引（草图顶部中间头像不要，用小图标）。高度按
-                      1.15 行的比例分，和下面每行差不多高、略大一点。 */}
-                  <button
-                    type="button"
-                    aria-label="个人与设置，管理账户、偏好与数据"
-                    onClick={() => openSubPage("profile")}
-                    style={{ flexGrow: 1.15, flexBasis: 0 }}
-                    className="glass card-press flex min-h-0 w-full items-center gap-3 rounded-[var(--radius)] px-5 py-2 text-left"
-                  >
-                    <span
-                      aria-hidden
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
-                    >
-                      <CircleUserRound size={23} aria-hidden />
-                    </span>
+                <div className="flex flex-col gap-3.5" data-mine>
+                  <h1 className="px-2 text-[23px] font-semibold">我的</h1>
+                  <button type="button" aria-label="个人与设置，管理账户、偏好与数据"
+                    onClick={()=>openSubPage("profile")} className="flex w-full items-center gap-3.5 px-5 py-1 text-left">
+                    <span className="grid size-14 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]"><UserRound size={31} strokeWidth={1.7}/></span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-[family-name:var(--font-ledger)] text-lg font-semibold leading-snug text-[var(--text)]">
-                        个人与设置
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs leading-snug text-[var(--dim)]">
-                        管理账户、偏好与数据
-                      </span>
+                      <span className="block truncate text-[15px] font-semibold">{account?.session.email??"登录或注册"}</span>
+                      <span className="mt-1 block text-sm text-[var(--dim)]">{account?"已登录 · 云端账本":"未登录 · 仅本地使用"}</span>
                     </span>
-                    <ChevronRight size={18} aria-hidden className="shrink-0 text-[var(--dim)]" />
+                    <ChevronRight size={22} className="shrink-0 text-[var(--dim)]"/>
                   </button>
-                  <MineGroupCard label="账户与偏好" grow={4}>
+                  <dl className="grid grid-cols-3 pb-1 text-center">
+                    {[["记账天数",new Set((snapshot.records??[]).map(row=>row.date).filter(Boolean)).size],
+                      ["资金账户",activeAccounts(snapshot).length],["记账流水",snapshot.records?.length??0]].map(([name,count])=>
+                      <div key={name} className="flex flex-col-reverse"><dt className="text-sm text-[var(--dim)]">{name}</dt><dd className="text-2xl font-semibold">{count}</dd></div>)}
+                  </dl>
+                  <SyncCard sync={()=>openSubPage("data")} backup={()=>openSubPage("backup")} refresh={()=>refresh.mutate()} refreshing={refresh.isPending}/>
+                  <MineGroupCard label="账户与偏好">
                     <MineEntryRow
-                      Icon={Landmark}
+                      Icon={Wallet}
                       iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
                       title="账户管理"
                       description="管理资金账户、卡片与余额"
@@ -8632,7 +8619,7 @@ export function App() {
                       onClick={() => openSubPage("accounts")}
                     />
                     <MineEntryRow
-                      Icon={Tags}
+                      Icon={LayoutGrid}
                       iconClassName="bg-[var(--amber-soft)] text-[var(--amber)]"
                       title="分类管理"
                       description="自定义收支分类与图标"
@@ -8641,35 +8628,25 @@ export function App() {
                     />
                     <MineEntryRow
                       Icon={Eye}
-                      iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
+                      iconClassName="bg-purple-100 text-purple-900"
                       title="隐藏显示"
                       description="管理金额显示、卡片可见性"
                       ariaLabel="隐藏显示，管理各卡片金额默认状态"
                       onClick={() => openSubPage("visibility")}
                     />
-                    {!account&&<MineEntryRow
-                      Icon={LayoutGrid}
+                    <MineEntryRow
+                      Icon={Layers}
                       iconClassName="bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
                       title="小组件预览"
                       description="查看桌面小组件样式与效果"
                       ariaLabel="小组件预览，查看桌面小组件样子"
                       onClick={() => openSubPage("widget")}
-                    />}
-                  </MineGroupCard>
-                  <MineGroupCard label="数据管理" grow={1}>
-                    <MineEntryRow
-                      Icon={Database}
-                      iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
-                      title="数据管理"
-                      description={account?"账号账本 · 核对并同步":"仅本机保存"}
-                      ariaLabel="数据管理，查看数据同步、备份与恢复、导入导出"
-                      onClick={() => openSubPage("data")}
                     />
                   </MineGroupCard>
-                  <MineGroupCard label="提醒与关于" grow={2}>
+                  <MineGroupCard label="提醒与关于">
                     <MineEntryRow
                       Icon={Bell}
-                      iconClassName="bg-[var(--amber-soft)] text-[var(--amber)]"
+                      iconClassName="bg-rose-100 text-rose-700"
                       title="提醒设置"
                       description="记账提醒、账单到期等通知"
                       ariaLabel="提醒设置，查看提醒说明"
@@ -8677,16 +8654,14 @@ export function App() {
                     />
                     <MineEntryRow
                       Icon={Info}
-                      iconClassName="bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
+                      iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
                       title="关于 Ownly"
-                      description="版本信息、更新与使用帮助"
+                      description="版本信息与检查更新"
                       ariaLabel="关于 Ownly，查看版本信息"
                       onClick={() => openSubPage("about")}
                     />
                   </MineGroupCard>
-                  <p className="shrink-0 px-2 text-center text-[11px] leading-snug text-[var(--dim)]">
-                    {account?"账号账本 · 手动同步 · 桌面仍使用原本地账本":"原本地账本 · 仅本机保存"}
-                  </p>
+
                 </div>
               ) : null}
             </div>
@@ -8705,8 +8680,8 @@ export function App() {
                 onBack={closeSubPage}
               />
             ) : null}
-            {subPage === "data" ? (
-              <DataManagePage
+            {subPage === "data" || subPage === "backup" ? (
+              <DataManagePage backup={subPage==="backup"}
                 fetchedAt={data?.fetchedAt ?? null}
                 source={data?.source ?? null}
                 syncNote={syncNote}

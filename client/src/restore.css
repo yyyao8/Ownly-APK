@@ -15,7 +15,7 @@
   text-align: center;
   gap: clamp(1rem, 5vh, 3rem);
 }
-.restore-art { width: min(57vw, 35vh, 210px); flex: none; }
+.restore-art { width: min(57vw, 35vh, 160px); flex: none; }
 @media (prefers-reduced-motion: no-preference) {
   .restore-wallet { animation: ownly-float 3.4s ease-in-out infinite; }
   .restore-coin { animation: ownly-drop 1.7s linear infinite; }
