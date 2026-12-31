@@ -33,13 +33,16 @@ adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell wm density 310
-adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell input keyevent 82
 adb install -r old.apk
 first=$(adb shell dumpsys package "$pkg" | grep -m1 'firstInstallTime=')
 test -n "$first"
 adb shell am start -W -n "$pkg/.MainActivity"
 python3 scripts/stable-device.py seed
+adb shell am force-stop "$pkg"
+adb shell am start -W -n "$pkg/.MainActivity"
+python3 scripts/stable-device.py baseline
 adb shell am force-stop "$pkg"
 adb install -r Ownly-v1.1.0.apk
 adb shell dumpsys package "$pkg" > "$RUNNER_TEMP/check"
