@@ -119,7 +119,7 @@ if(scenario!=="current"){
  assert.equal(checks,scenario==="offline"?4:1);
  if(["interrupted","offline"].includes(scenario))assert.equal(doc.querySelector("dialog"),null);
  else {
-  const d=doc.querySelector("dialog[open]");assert.ok(d&&d.textContent.includes("第六条")&&!d.textContent.includes("长说明")&&!d.textContent.includes("Ownly "+tag)&&d.querySelector("[tabindex]").style.outline==="none"&&d.textContent.includes(installed)&&d.textContent.includes(tag));
+  const d=doc.querySelector("dialog[open]");assert.ok(d&&d.textContent.includes("第六条")&&!d.textContent.includes("长说明")&&!d.textContent.includes("Ownly "+tag)&&d.querySelector("[tabindex]").style.boxShadow==="none"&&d.textContent.includes(installed)&&d.textContent.includes(tag));
   if(scenario==="later"){
    await click("稍后");w.dispatchEvent(new w.Event("focus"));await click("打开我的栏目");
    assert.equal(checks,1);assert.equal(doc.querySelector("dialog"),null);

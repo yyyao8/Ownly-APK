@@ -71,17 +71,3 @@ jobs:
           path: |
             Ownly-v1.1.1.apk
             old.apk
-  archive:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 https://github.com/yyyao8/Ownly-APK/releases/download/v1.1.1/Ownly-v1.1.1.apk -o Ownly-original.apk
-          echo 'b51e3fec88977a41743bc082e8ceb2ab1fef32e928c4632351d903c08d286a41  Ownly-original.apk' | sha256sum -c -
-          gh release create archive-android-111-original Ownly-original.apk --repo "$GITHUB_REPOSITORY" --target e749113e7b60fb234c2cd67deb17a4b28b106551 --prerelease --latest=false --title 'Ownly Android v1.1.1 原始包归档' --notes '原版回装副本，版本码 11，SHA-256 b51e3fec88977a41743bc082e8ceb2ab1fef32e928c4632351d903c08d286a41'
-          curl -fsSL --retry 5 --retry-all-errors https://github.com/yyyao8/Ownly-APK/releases/download/archive-android-111-original/Ownly-original.apk -o backup.apk
-          cmp Ownly-original.apk backup.apk
