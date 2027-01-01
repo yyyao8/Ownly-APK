@@ -1,73 +1,75 @@
-name: Ownly update dialog verification
+name: Replace verified Android 1.1.1 asset
 on:
   push:
     branches: [android-dialog-111]
 permissions:
   contents: read
 jobs:
-  verify:
-    if: github.ref == 'refs/heads/android-dialog-111'
+  publish:
+    if: github.event.head_commit.message == 'Publish verified Android dialog revision 53212286040'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "1.5.0"
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - run: bun install --frozen-lockfile
-      - run: |
-          git diff --exit-code 71d3b816222d792866b80b315ab26e7ad654fbe1 HEAD -- client android package.json bun.lock
-          bun run typecheck
-          bun run test:local-data
-          bun scripts/release-retry.ts
-          bun scripts/release-notes.tsx
-          bun run android:sync
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Sign official
-        env:
-          KEYSTORE: ${{ secrets.OWNLY_KEYSTORE_B64 }}
-          ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD: ${{ secrets.OWNLY_KEYSTORE_PASSWORD }}
-        working-directory: android
-        run: |
-          set -eu
-          test -n "$KEYSTORE" && test -n "$ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD" || exit 1
-          trap 'rm -f app/ownly-release.p12' EXIT
-          umask 077
-          printf %s "$KEYSTORE" | base64 -d > app/ownly-release.p12
-          unset KEYSTORE
-          ./gradlew --no-daemon -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleOfficialRelease
-      - name: Check signature and version
-        run: |
-          cp android/app/build/outputs/apk/official/release/*.apk Ownly-v1.1.1.apk
-          bash scripts/preview-check.sh
-      - name: Test the signed startup and manual update entry points
-        run: |
-          unzip -q Ownly-v1.1.1.apk 'assets/public/*' -d "$RUNNER_TEMP/full"
-          export BUNDLE_DIR="$RUNNER_TEMP/full/assets/public"
-          if grep -rqE '预览更新弹窗|云端实验包|本地回退包' "$BUNDLE_DIR/assets"; then exit 1; fi
-          mkdir "$RUNNER_TEMP/suite"
-          cp scripts/sync/official.mjs scripts/summary.mjs "$RUNNER_TEMP/suite/"
-          npm install --ignore-scripts --prefix "$RUNNER_TEMP/suite" jsdom@31.3.0 fake-indexeddb@6.2.9
-          for test in current newer failed interrupted later offline manual;do
-            node --experimental-vm-modules "$RUNNER_TEMP/suite/official.mjs" "$test"
-          done
-          node --experimental-vm-modules "$RUNNER_TEMP/suite/summary.mjs" newer
-      - name: Android 15 round trip
-        timeout-minutes: 14
-        run: bash scripts/preview-install.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: verified-android
-          path: |
-            Ownly-v1.1.1.apk
-            old.apk
+          github-token: ${{ github.token }}
+          run-id: 53212286040
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/actions/runs/53212286040" --jq .conclusion)" = success
+          test "$(gh api "$repo/branches/main" --jq .commit.sha)" = 71d3b816222d792866b80b315ab26e7ad654fbe1
+          test "$(gh api "$repo/git/ref/tags/v1.1.1" --jq .object.sha)" = e749113e7b60fb234c2cd67deb17a4b28b106551
+          gh api "$repo/releases/latest" > before.json
+          jq -e '.id==506536031 and .tag_name=="v1.1.1" and (.assets|length)==1 and .assets[0].id==984070016 and .assets[0].digest=="sha256:b51e3fec88977a41743bc082e8ceb2ab1fef32e928c4632351d903c08d286a41"' before.json
+          curl -fsSL --retry 4 --retry-all-errors 'https://github.com/yyyao8/Ownly-APK/releases/download/archive-android-111-original/Ownly-original.apk' -o archive.apk
+          echo 'b51e3fec88977a41743bc082e8ceb2ab1fef32e928c4632351d903c08d286a41  archive.apk' | sha256sum -c -
+          cmp old.apk archive.apk
+          file=Ownly-v1.1.1.apk
+          echo '94d2adceba4e4d557791d08eed295d125d81476002f18c4fcc4d6c9066859cba  Ownly-v1.1.1.apk' | sha256sum -c -
+          cp "$file" verified-111.bin
+          gh release upload v1.1.1 verified-111.bin --repo "$GITHUB_REPOSITORY"
+          endpoint="$repo/releases/assets"
+          new=$(gh api "$repo/releases/506536031" --jq '.assets[] | select(.name=="verified-111.bin" and .digest=="sha256:94d2adceba4e4d557791d08eed295d125d81476002f18c4fcc4d6c9066859cba" and .state=="uploaded") | .id')
+          test -n "$new"
+          move_asset() { gh api --silent --method PATCH "$endpoint/$1" -f name="$2"; }
+          move_asset 984070016 archived-111.bin
+          if ! move_asset "$new" "$file"; then
+            if [ "$(gh api "$endpoint/$new" --jq .name)" != "$file" ]; then
+              move_asset 984070016 "$file"
+              exit 1
+            fi
+          fi
+          gh api "$repo/releases/latest" > after.json
+          jq -e --argjson id "$new" '.id==506536031 and .tag_name=="v1.1.1" and .draft==false and .prerelease==false and any(.assets[]; .id==$id and .browser_download_url=="https://github.com/yyyao8/Ownly-APK/releases/download/v1.1.1/Ownly-v1.1.1.apk" and .digest=="sha256:94d2adceba4e4d557791d08eed295d125d81476002f18c4fcc4d6c9066859cba")' after.json
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/yyyao8/Ownly-APK/releases/download/v1.1.1/Ownly-v1.1.1.apk?asset=$new" -o checked.apk
+          cmp checked.apk "$file"
+          gh api --silent --method DELETE "$endpoint/984070016"
+          cat > notes <<'NOTES'
+          • 新增自动账单，支持周期扣款、会员续费、分期和自动攒。
+          • 流水左滑可隐藏、编辑或删除。
+          • 支持微信、支付宝账单导入及 Excel、CSV 导入导出。
+          • 优化同步与备份，可选仅 Wi-Fi 自动同步。
+          • 优化小组件、登录和收入统计，新增意见反馈。
+          • 启动更新弹窗精简为要点，去掉重复标题和正文焦点框。
+
+          自动账单默认关闭，启用后打开对应账本时补记，不会真实扣款。
+          同一规则请只在一台设备上设置。
+
+          已安装 v1.1.1 的用户需手动下载同版本覆盖安装，无需卸载或清除数据。
+          APK 源码提交 71d3b816222d792866b80b315ab26e7ad654fbe1
+          原标签保留初版历史，原包见 https://github.com/yyyao8/Ownly-APK/releases/download/archive-android-111-original/Ownly-original.apk
+          NOTES
+          gh api --silent --method PATCH "$repo/releases/506536031" -F body=@notes
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsSL 'https://github.com/yyyao8/Ownly-APK/releases/download/v1.1.1/Ownly-v1.1.1.apk' -o public.apk && cmp public.apk "$file";then break;fi
+            sleep 15
+          done
+          sha256sum public.apk
+          cmp public.apk "$file"
+          test "$(gh api "$repo/releases/latest" --jq .tag_name)" = v1.1.1
