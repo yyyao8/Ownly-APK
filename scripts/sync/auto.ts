@@ -114,7 +114,9 @@ wifi=false;net.resume();await wait();assert.equal(reads,before);
 await net.check();assert.equal(writes,commits+1);
 await createApi(net.store).upsertFinanceRows(edit("pause-resume"));
 await wait();assert.equal(net.snapshot().status,"等待 Wi-Fi");
-wifi=true;net.resume();await wait();assert.equal(writes,commits+2);
+wifi=true; // No online event: Android can move directly from cellular to Wi-Fi.
+for(let i=0;i<75&&writes<commits+2;i++)await wait();
+assert.equal(writes,commits+2);
 hold=async()=>{wifi=false};
 await createApi(net.store).upsertFinanceRows(edit("lost-before-push"));
 await wait();assert.equal(writes,commits+2);assert.equal(net.snapshot().status,"等待 Wi-Fi");

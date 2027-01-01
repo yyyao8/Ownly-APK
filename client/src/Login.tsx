@@ -86,7 +86,7 @@ export function Login({enter,local}:{enter:(session:Session,ready:QueryClient)=>
     <div className="space-y-3 text-sm">
       {stage&&createPortal(<RestoreScreen step={stage}/>,document.body)}
       {local&&<h1 className="text-2xl font-semibold">{mode==="login"?"登录":mode==="signup"?"注册":"邮箱验证"}</h1>}
-      <p className="text-[var(--dim)]">登录后打开独立账号账本。原账本留在本机，桌面记账始终进入原账本。登录不会上传数据。</p>
+      <p className="text-[var(--dim)]">登录后打开独立账号账本，桌面小组件随当前账本切换。原本地账本不会自动上传。</p>
           <form key={mode} autoComplete="off" className="space-y-4" onSubmit={event => {
             event.preventDefault();
             const form = event.currentTarget;

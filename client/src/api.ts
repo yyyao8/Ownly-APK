@@ -179,12 +179,12 @@ async function publishWidgetSnapshot(snapshot: SnapshotPayload, acknowledged: st
   const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
   const monthRows = (snapshot.records ?? []).filter((r) => r.date.startsWith(month));
   function totals(records:typeof monthRows){
-  const income = records.filter((r) => r.type === "收入").reduce((sum, r) => sum + r.amount, 0);
-  const expenses = records.filter((r) => r.type === "支出").reduce((sum, r) => sum + r.amount, 0);
-  const categories = new Map<string, number>();
-  for (const r of records) if (r.type === "支出") categories.set(r.category, (categories.get(r.category) ?? 0) + r.amount);
-  const categoryRows = [...categories.entries()].sort((a, b) => b[1] - a[1]).map(([name, amount]) => ({ name, amount, percent: expenses ? Math.round(amount * 100 / expenses) : 0 }));
-  return {income,expense:expenses,categories:categoryRows};
+    const income = records.filter((r) => r.type === "收入").reduce((sum, r) => sum + r.amount, 0);
+    const expenses = records.filter((r) => r.type === "支出").reduce((sum, r) => sum + r.amount, 0);
+    const categories = new Map<string, number>();
+    for (const r of records) if (r.type === "支出") categories.set(r.category, (categories.get(r.category) ?? 0) + r.amount);
+    const categoryRows = [...categories.entries()].sort((a, b) => b[1] - a[1]).map(([name, amount]) => ({ name, amount, percent: expenses ? Math.round(amount * 100 / expenses) : 0 }));
+    return {income,expense:expenses,categories:categoryRows};
   }
   const groups=new Map<string,typeof monthRows>();
   for(const row of monthRows){

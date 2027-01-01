@@ -30,10 +30,10 @@ export function Books({children}:{children:ReactNode}){
       if(!live)return;
       restoring=undefined;
       if(session){setOpening(true);set({session,epoch:1,mode:"book"})}else choose();
-    },()=>{
+    },(e)=>{
       if(!live)return;
       restoring=undefined;
-      warn("暂时无法恢复登录，请重新登录或仅本地使用。");
+      warn(e instanceof SyncError?e.message:"暂时无法恢复登录，请检查网络后重试或仅本地使用。");
       choose();
     });
     return ()=>{live=false};
@@ -160,6 +160,10 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
   const [confirm,setConfirm]=useState("");
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
+  const result=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(review)result.current?.scrollIntoView?.({block:"nearest"});
+  },[review,intent]);
   const lock=useRef(false);
   useEffect(()=>{void store.read().then(setState,()=>setMessage("无法读取账号账本。"))},[store]);
   async function run(fn:()=>Promise<void>){
@@ -209,7 +213,7 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
     <section className={panel} role="status">
       <div className="flex items-center gap-3">
         <div className="grid size-14 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]"><CloudIcon size={31}/></div>
-        <div className="border-l border-[var(--border)] pl-3"><h2 className={title+" !text-xl"}>{view.status}</h2><p className={dim}>{note}</p></div>
+        <div className="border-l border-[var(--border)] pl-3"><h2 className={title+" !text-xl"}>{view.status==="已同步"&&!checked?"上次已同步":view.status}</h2><p className={dim}>{note}</p></div>
       </div>
       <p className={dim+" rounded-xl bg-black/[.035] px-3 py-2"}>上次同步　<span className="text-[var(--text)]">{view.last?dateLabel(view.last):view.known?"时间未知":"尚未同步"}</span></p>
     </section>
@@ -249,7 +253,7 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
       <p className={dim}>可核对当前和最近两份历史。下载前会备份本机账号账本，恢复历史后需手动上传。</p>
       <button className={primary} disabled={busy} onClick={()=>inspect()}>查看云端备份</button>
     </section>}
-    {review&&!review.backup&&<div className={panel}>
+    {review&&!review.backup&&<div ref={result} className={panel+" scroll-mb-28"}>
       {!review.backup&&<p>{!review.cloud.head?"云端暂无账本":(review.cloud.revision===review.cloud.head?"云端当前":"云端历史")+" · 可恢复 · "+(review.cloud.saved?dateLabel(review.cloud.saved):"时间未知")}<br/>{summary(review.cloud.book)}</p>}
       {(review.cloud.head!==review.state.base||(review.cloud.head===review.cloud.revision&&review.cloud.hash!==review.state.synced))&&<p className="text-[var(--clay)]">云端与本机基准不同，请核对后选择保留哪份。不会自动合并。</p>}
       {review.source&&<p>待复制的原本地账本<br/>{summary(review.source)}<br/>只复制已入账数据，原账本不变，后续独立记账。</p>}
@@ -280,7 +284,7 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
         setReview({state:current,backup:await store.backup(id),cloud:{head:current.base,revision:current.base,book:current.book,hash:"",saved:""}});
         setIntent("restore");
       })}>核对本机备份 · {dateLabel(state.backupTime?.id===id?state.backupTime.at:undefined)}</button>)}
-      {review?.backup&&<div className="space-y-2">
+      {review?.backup&&<div ref={result} className="scroll-mb-28 space-y-2">
         <p>{session.email} · {summary(review.backup)}</p>
         <p>恢复后，当前账号账本将成为唯一的本机备份。</p>
         <button disabled={busy} className={primary} onClick={()=>act("restore")}>确认恢复这份本机备份</button>
