@@ -1,0 +1,77 @@
+name: Ownly update dialog preview
+on:
+  push:
+    branches: [preview-update-ui-111-r1]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/preview-update-ui-111-r1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: bun install --frozen-lockfile
+      - run: |
+          bun run typecheck
+          bun run android:sync
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Sign preview
+        env:
+          KEYSTORE: ${{ secrets.OWNLY_KEYSTORE_B64 }}
+          ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD: ${{ secrets.OWNLY_KEYSTORE_PASSWORD }}
+        working-directory: android
+        run: |
+          set -eu
+          test -n "$KEYSTORE" && test -n "$ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD" || exit 1
+          trap 'rm -f app/ownly-release.p12' EXIT
+          umask 077
+          printf %s "$KEYSTORE" | base64 -d > app/ownly-release.p12
+          unset KEYSTORE
+          ./gradlew --no-daemon -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleOfficialRelease
+      - name: Check signature and version
+        run: |
+          cp android/app/build/outputs/apk/official/release/*.apk Ownly-v1.1.1-preview.apk
+          bash scripts/preview-check.sh
+      - name: Android 15 round trip
+        timeout-minutes: 14
+        run: bash scripts/preview-install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-preview
+          path: |
+            Ownly-v1.1.1-preview.apk
+            update-preview.png
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-preview
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag=preview-v1.1.1-update-ui-r1
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.1.1
+          gh release create "$tag" Ownly-v1.1.1-preview.apk update-preview.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly v1.1.1 更新弹窗预览' --notes '仅预览。我的 → 关于 Ownly → 预览更新弹窗。v1.1.2 为模拟版本，两个按钮仅关闭预览。使用正式版同包名、同签名和同版本码，可用原正式 APK 覆盖返回。'
+          curl -fsSL --retry 4 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Ownly-v1.1.1-preview.apk" -o public.apk
+          cmp public.apk Ownly-v1.1.1-preview.apk
+          sha256sum public.apk
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.1.1

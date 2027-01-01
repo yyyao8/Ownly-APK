@@ -1895,26 +1895,52 @@ function useUpdates(ready: boolean) {
   return {prompt, setPrompt, channel, buildName, releaseBody, switchPair, pairWarning, updateChecking, latestRelease, updateMessage, updateDownloading, updateInstalling, downloadPercent, packageName, installRelease, checkRelease};
 }
 
-function UpdateNotice({updates:u}: {updates:ReturnType<typeof useUpdates>}) {
+const previewSummary = `• 自动账单支持周期扣款、会员续费、分期和自动攒。
+• 左滑流水可隐藏、编辑或删除。
+• 支持微信、支付宝账单导入及 Excel、CSV 导入导出。
+• 优化同步和备份，可选仅 Wi-Fi 自动同步。
+
+自动账单默认关闭。启用后，打开账本时补记，不会真实扣款。同一规则请只在一台设备上设置。`;
+
+function noticeSummary(body:string,version:string) {
+  const lines = body.trim().split(/\r?\n/);
+  if (lines[0]?.trim().replace(/^#+\s*/, "").replace(/^Ownly\s+/i,"").replace(/^v/i,"") === version) lines.shift();
+  if (version==="1.1.1" && lines.some(line=>line.trim()==="自动账单")) return previewSummary;
+  const result:string[]=[];
+  let remaining=200;
+  for (const line of lines) {
+    const value=line.trim();
+    if (!value) continue;
+    if(value.length>remaining) {
+      if(remaining>24) result.push(Array.from(value).slice(0,remaining-1).join("")+"…");
+      break;
+    }
+    result.push(value);
+    remaining-=value.length+1;
+  }
+  return result.join("\n");
+}
+
+function UpdateNotice({updates:u,closePreview}: {updates:ReturnType<typeof useUpdates>;closePreview?:()=>void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const busy = u.updateDownloading || u.updateInstalling;
-  const defer = () => { if (!busy) u.setPrompt(false); };
+  const defer = () => { if (!busy) closePreview ? closePreview() : u.setPrompt(false); };
   useBackDismiss(true, defer);
   useEffect(() => {
     const el = dialog.current;
     el?.showModal();
     return () => el?.close();
   }, []);
-  const release = u.latestRelease!;
+  const release = closePreview ? {version:"1.1.2",url:""} : u.latestRelease!;
   return <dialog ref={dialog} aria-labelledby="update-title" onCancel={e=>{e.preventDefault();defer()}}
     className="m-auto w-[90vw] max-w-sm rounded-3xl bg-white p-5 text-[var(--text)] shadow-xl backdrop:bg-black/25">
     <h2 id="update-title" className="font-[family-name:var(--font-ledger)] text-lg font-semibold">发现新版本 v{release.version}</h2>
     <p className="my-2 text-xs text-[var(--dim)]">当前版本 v{u.buildName || APP_VERSION}</p>
-    <div className="max-h-[42dvh] overflow-y-auto"><ReleaseNotes body={u.releaseBody}/></div>
-    <p role="status" className="mt-3 text-sm">{u.updateDownloading ? "正在下载…" + (u.downloadPercent == null ? "" : u.downloadPercent+"%") : u.updateMessage}</p>
+    <div tabIndex={0} role="region" aria-label="更新说明" style={{outline:"none",boxShadow:"none"}} className="max-h-[42dvh] overflow-y-auto"><ReleaseNotes body={closePreview ? previewSummary : noticeSummary(u.releaseBody ?? "",release.version)}/></div>
+    <p role="status" className="mt-3 text-sm">{u.updateDownloading ? "正在下载…" + (u.downloadPercent == null ? "" : u.downloadPercent+"%") : closePreview ? null : u.updateMessage}</p>
     <div className="mt-4 grid grid-cols-2 gap-3 text-sm font-semibold">
       <button disabled={busy} onClick={defer} className="rounded-2xl bg-[var(--surface-alt)] py-3 disabled:opacity-60">稍后</button>
-      <button disabled={busy} onClick={()=>void u.installRelease(release.url)} className="rounded-2xl bg-[var(--accent)] py-3 text-white disabled:opacity-60">立即更新</button>
+      <button disabled={busy} onClick={closePreview ?? (()=>void u.installRelease(release.url))} className="rounded-2xl bg-[var(--accent)] py-3 text-white disabled:opacity-60">立即更新</button>
     </div>
   </dialog>;
 }
@@ -1932,6 +1958,7 @@ function MineInfoPage({
   closing: boolean;
   onBack: () => void;
 }) {
+  const [preview,setPreview]=useState(false);
   const [feedback,setFeedback]=useState(false);
   useBackDismiss(feedback,()=>setFeedback(false));
   const {channel, buildName, releaseBody, switchPair, pairWarning, updateChecking, latestRelease, updateMessage, updateDownloading, updateInstalling, downloadPercent, packageName, installRelease, checkRelease} = updates;
@@ -2036,6 +2063,8 @@ function MineInfoPage({
               Ownly 是你的个人账本：记账、账户余额、储蓄目标和分期都保存在手机本地。
             </p>
             <Feedback open={feedback} set={setFeedback}/>
+            <button type="button" className="mt-3 w-full rounded-2xl bg-[var(--accent-soft)] py-3 text-sm font-semibold text-[var(--accent)]" onClick={()=>setPreview(true)}>预览更新弹窗</button>
+            {preview && <UpdateNotice updates={updates} closePreview={()=>setPreview(false)}/>}
             <div className="mt-4 flex items-center justify-between rounded-2xl bg-[var(--surface-alt)] px-4 py-3">
               <span className="text-sm text-[var(--dim)]">当前版本</span>
               <span className="text-sm font-semibold text-[var(--text)]">v{buildName || APP_VERSION}</span>
