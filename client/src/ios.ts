@@ -1,7 +1,6 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type {Release} from "./packageChannels";
 export const ios=Capacitor.getPlatform()==="ios";
-export const iosInfo=registerPlugin<{info():Promise<{widget:boolean;shared:boolean;version:string}>}>("OwnlyWidget");
 export const service=registerPlugin<{
   send(args:{path:string;key:string;id:string;token?:string;payload?:string}):Promise<{status:number;body:string}>;
   cancel(args:{id:string}):Promise<void>;
@@ -13,7 +12,10 @@ export async function nativeSend(path:string,key:string,token?:string,body?:obje
   const stop=()=>void service.cancel({id}).catch(()=>{});
   cancel?.addEventListener("abort",stop,{once:true});
   try {
-    const r=await service.send({path,key,id,token,payload:JSON.stringify(body)});
+    const r=await service.send({path,key,id,token,payload:JSON.stringify(body)}).catch(()=>{
+      cancel?.throwIfAborted();
+      throw new TypeError("网络连接失败");
+    });
     cancel?.throwIfAborted();
     return new Response(r.status===204?null:r.body,{status:r.status});
   } finally {cancel?.removeEventListener("abort",stop)}

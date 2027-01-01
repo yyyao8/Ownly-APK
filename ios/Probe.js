@@ -12,7 +12,7 @@
   if(!crypto.subtle)throw Error("digest");
   if(site==="local"){
     await click("仅本地使用");await wait(()=>document.querySelector("header h1"),"overview");
-    report("ready");await wait(()=>document.body.innerText.includes("记上这一笔"),"record");report("passed widget link");return;
+    await delay(800);report("ready");await wait(()=>document.body.innerText.includes("记上这一笔"),"record");report("passed widget link");return;
   }
   for(const [id,v] of [["email",site+"@example.invalid"],["password",crypto.randomUUID()]]){
    const el=document.querySelector("#auth-"+id);el.value=v;el.dispatchEvent(new Event("input",{bubbles:true}));
@@ -30,5 +30,5 @@
   if(JSON.parse((await vault("load")).value).refresh!=="mock-refresh-"+site)throw Error("vault");
   await vault("clear");if((await vault("load"))?.value)throw Error("clear");
   report("passed capacitor://localhost grant route read confirmed download balance and Keychain");
- }catch(e){report("failed "+String(e).substring(0,100))}
+ }catch(e){report("failed "+String(e).substring(0,100)+" "+document.body.innerText.slice(-140))}
 })();

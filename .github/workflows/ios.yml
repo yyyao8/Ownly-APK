@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +28,10 @@ jobs:
           bun scripts/sync/bills.ts
           bun scripts/statements.ts
           bun run build
+          mkdir -p "$RUNNER_TEMP/ui"
+          cp ios/ui.mjs "$RUNNER_TEMP/ui/"
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/ui" jsdom@31.3.0 fake-indexeddb@6.2.9
+          for mode in current newer;do node --experimental-vm-modules "$RUNNER_TEMP/ui/ui.mjs" "$mode";done
           bun x cap sync ios
           bash ios/build.sh prepare
       - name: Build unsigned iPhone core
@@ -38,7 +42,12 @@ jobs:
           ruby ios/extension.rb
           bash ios/build.sh widget
       - name: Simulator login, routing, read and quick entry
+        timeout-minutes: 14
         run: bash ios/build.sh simulator
+      - name: Check WidgetKit gallery in SpringBoard
+        timeout-minutes: 6
+        continue-on-error: true
+        run: bash ios/gallery.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -46,4 +55,5 @@ jobs:
           path: |
             *.ipa
             sim-*.png
+            gallery/
           if-no-files-found: warn

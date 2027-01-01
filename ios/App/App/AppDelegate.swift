@@ -200,6 +200,11 @@ class AppDelegate:UIResponder,UIApplicationDelegate {
 private final class Reporter:NSObject,WKScriptMessageHandler {
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
         guard let value=message.body as? String else{return}
+        if value=="local ready" {
+            let app=UIApplication.shared
+            _=(app.delegate as? AppDelegate)?.application(app,open:URL(string:"ownly://record")!,options:[:])
+            return
+        }
         var report=value
         if value.contains(" passed") && hasWidget {
             if let amount=sharedDefaults?.double(forKey:"balance"){

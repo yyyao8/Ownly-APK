@@ -41,9 +41,12 @@ fi
 app="$derived/Build/Products/Release-iphonesimulator/App.app"
 cp ios/Probe.js "$app/Probe.js"
 codesign --force --preserve-metadata=entitlements --sign - "$app"
-udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for os,ds in reversed(list(json.load(sys.stdin)["devices"].items())) if "iOS" in os for d in ds if "iPhone" in d["name"]))')
+udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for os,ds in sorted(json.load(sys.stdin)["devices"].items(),key=lambda item:"iOS-18" not in item[0]) if "iOS" in os for d in ds if "iPhone" in d["name"]))')
 if ! xcrun simctl list devices booted | grep -q "$udid"; then xcrun simctl boot "$udid"; fi
-xcrun simctl bootstatus "$udid" -b
+python3 - "$udid" <<'PYBOOT'
+import subprocess,sys
+subprocess.run(["xcrun","simctl","bootstatus",sys.argv[1],"-b"],check=True,timeout=330)
+PYBOOT
 xcrun simctl install "$udid" "$app"
 id=com.young.ownly
 data=$(xcrun simctl get_app_container "$udid" "$id" data)
@@ -52,9 +55,6 @@ for site in A B local;do
   for _ in {1..70};do
     sleep 1
     result=$(cat "$data/Documents/probe.txt" 2>/dev/null || true)
-    if [[ "$result" == "$site ready" ]];then
-      xcrun simctl openurl "$udid" ownly://record
-    fi
     if [[ "$result" == "$site passed"* || "$result" == "$site failed"* ]];then break;fi
   done
   echo "$result"

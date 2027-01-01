@@ -11,7 +11,7 @@ type WidgetBridge = {
   pending(): Promise<{ rows: Array<Record<string, unknown>> }>;
   preview(args: {transparent: boolean}): Promise<{ images: string[] }>;
 };
-const nativeWidget = registerPlugin<WidgetBridge>("OwnlyWidget");
+export const nativeWidget = registerPlugin<WidgetBridge & {info():Promise<{widget:boolean;shared:boolean;version:string}>}>("OwnlyWidget");
 export const widget: WidgetBridge = {
   network: () => nativeWidget.network(),
   publish: args => nativeWidget.publish(args),

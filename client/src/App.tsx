@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
-import {ios,ipa,iosInfo,service} from "./ios";
+import {nativeWidget as iosInfo} from "./api";
+import {ios,ipa,service} from "./ios";
 import { officialUpdate } from "./officialUpdate";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { BillsPage,useLink } from "./BillsPage";
@@ -1576,6 +1577,7 @@ function SubPage({
       role="dialog"
       aria-modal="true"
       aria-label={title}
+      style={ios?{top:"env(safe-area-inset-top)"}:undefined}
       className={`subpage fixed inset-0 z-10 overflow-y-auto overscroll-contain ${
         closing ? "subpage-closing" : ""
       }`}
@@ -6119,7 +6121,8 @@ function RecordsSection({
   const monthPicker = useBottomSheet<true>();
   const autoOpenedRef = useRef(false);
   useEffect(() => {
-    if (!autoOpenRecord || autoOpenedRef.current) return;
+    if(!autoOpenRecord){autoOpenedRef.current=false;return}
+    if (autoOpenedRef.current) return;
     autoOpenedRef.current = true;
     sheet.open(null);
     onAutoOpenRecord?.();
@@ -8114,7 +8117,7 @@ export function App() {
     if(!ios)return;
     let alive=true;
     const handle=CapacitorApp.addListener("appUrlOpen",({url})=>{
-      if(!alive||url!=="ownly://record"||document.querySelector('dialog[open],[role=dialog],input:focus,textarea:focus'))return;
+      if(!alive||url!=="ownly://record"||document.querySelector('dialog[open],[role=dialog]:not(.subpage),input:focus,textarea:focus'))return;
       setPendingRecordSheet(true);selectTab("records");
     });
     return ()=>{alive=false;void handle.then(h=>h.remove())};
