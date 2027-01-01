@@ -38,22 +38,32 @@ def find(label, tap=True, field_index=0):
                 print("Found", label, flush=True)
                 return
         if i in (1,5,10): print(visible[:55],flush=True)
-        if label=="ownlyseed" and sys.argv[1]=="seed" and i in (3,7) and any("加这个账户" in v for v in visible):
-            field = next((n for n in nodes if n.get("class")=="android.widget.EditText"),None)
-            if field is not None and not field.get("text"):
-                x,y,r,b=map(int,re.findall(r"\d+",field.get("bounds")))
-                adb("input","tap",(x+r)//2,(y+b)//2)
-                time.sleep(1)
-                adb("input","text","ownlyseed")
         if i in (2,4,7) and label in ["加这个账户","新增账户","记上这一笔","自动转账"]:
             adb("input","swipe",350,1140,350,530,400)
     raise RuntimeError("Missing "+label)
 
 def field(value,index=0):
-    find("EditText",field_index=index)
-    time.sleep(1.5)
-    adb("input","text",value)
-    time.sleep(1)
+    # Slow emulators may drop/reorder batched key events in a controlled WebView input.
+    for attempt in range(4):
+        find("EditText",field_index=index)
+        time.sleep(1.5)
+        if attempt:
+            adb("input","keyevent","KEYCODE_MOVE_END")
+            for _ in range(len(value)+3):
+                adb("input","keyevent","KEYCODE_DEL")
+                time.sleep(.35)
+        for char in value:
+            adb("input","text",char)
+            time.sleep(.75)
+        time.sleep(1)
+        try:
+            adb("uiautomator","dump","/sdcard/ui.xml")
+            fields=[n.get("text","") for n in ET.fromstring(adb("cat","/sdcard/ui.xml")).iter("node") if n.get("class")=="android.widget.EditText"]
+            print("Synthetic form readback",fields,flush=True)
+            if len(fields)>index and fields[index].lower()==value: break
+        except (ET.ParseError,subprocess.CalledProcessError):
+            continue
+    else: raise RuntimeError("Cannot verify synthetic input")
     if "mInputShown=true" in adb("dumpsys","input_method"):
         adb("input","keyevent",4)
         time.sleep(1)
@@ -65,12 +75,12 @@ find("打开账户栏目")
 if mode=="seed":
     find("新增账户")
     time.sleep(2)
-    field("ownlyseed")
-    find("ownlyseed",False)
+    field("seed")
+    find("seed",False)
     field("100",1)
     find("加这个账户")
     time.sleep(3)
-    find("ownlyseed",False)
+    find("seed",False)
     find("打开记账栏目")
     find("记一笔")
     time.sleep(2)
@@ -78,14 +88,14 @@ if mode=="seed":
     find("记上这一笔")
     time.sleep(3)
 else:
-    find("ownlyseed",False)
+    find("seed",False)
     find("87.66",False)
     find("打开记账栏目")
 find("12.34",False)
 print("Android 15: synthetic account and expense checked",mode,flush=True)
 if mode=="verify":
     find("打开总览栏目")
-    find("自动")
+    find("快捷自动")
     find("自动扣款",False)
     find("订阅与分期",False)
     find("自动转账",False)
