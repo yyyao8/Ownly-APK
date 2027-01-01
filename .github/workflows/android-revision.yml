@@ -1,0 +1,87 @@
+name: Ownly update dialog verification
+on:
+  push:
+    branches: [android-dialog-111]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/android-dialog-111'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: bun install --frozen-lockfile
+      - run: |
+          git diff --exit-code 71d3b816222d792866b80b315ab26e7ad654fbe1 HEAD -- client android package.json bun.lock
+          bun run typecheck
+          bun run test:local-data
+          bun scripts/release-retry.ts
+          bun scripts/release-notes.tsx
+          bun run android:sync
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Sign official
+        env:
+          KEYSTORE: ${{ secrets.OWNLY_KEYSTORE_B64 }}
+          ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD: ${{ secrets.OWNLY_KEYSTORE_PASSWORD }}
+        working-directory: android
+        run: |
+          set -eu
+          test -n "$KEYSTORE" && test -n "$ORG_GRADLE_PROJECT_OWNLY_KEYSTORE_PASSWORD" || exit 1
+          trap 'rm -f app/ownly-release.p12' EXIT
+          umask 077
+          printf %s "$KEYSTORE" | base64 -d > app/ownly-release.p12
+          unset KEYSTORE
+          ./gradlew --no-daemon -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleOfficialRelease
+      - name: Check signature and version
+        run: |
+          cp android/app/build/outputs/apk/official/release/*.apk Ownly-v1.1.1.apk
+          bash scripts/preview-check.sh
+      - name: Test the signed startup and manual update entry points
+        run: |
+          unzip -q Ownly-v1.1.1.apk 'assets/public/*' -d "$RUNNER_TEMP/full"
+          export BUNDLE_DIR="$RUNNER_TEMP/full/assets/public"
+          if grep -rqE '预览更新弹窗|云端实验包|本地回退包' "$BUNDLE_DIR/assets"; then exit 1; fi
+          mkdir "$RUNNER_TEMP/suite"
+          cp scripts/sync/official.mjs scripts/summary.mjs "$RUNNER_TEMP/suite/"
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/suite" jsdom@31.3.0 fake-indexeddb@6.2.9
+          for test in current newer failed interrupted later offline manual;do
+            node --experimental-vm-modules "$RUNNER_TEMP/suite/official.mjs" "$test"
+          done
+          node --experimental-vm-modules "$RUNNER_TEMP/suite/summary.mjs" newer
+      - name: Android 15 round trip
+        timeout-minutes: 14
+        run: bash scripts/preview-install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-android
+          path: |
+            Ownly-v1.1.1.apk
+            old.apk
+  archive:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/yyyao8/Ownly-APK/releases/download/v1.1.1/Ownly-v1.1.1.apk -o Ownly-original.apk
+          echo 'b51e3fec88977a41743bc082e8ceb2ab1fef32e928c4632351d903c08d286a41  Ownly-original.apk' | sha256sum -c -
+          gh release create archive-android-111-original Ownly-original.apk --repo "$GITHUB_REPOSITORY" --target e749113e7b60fb234c2cd67deb17a4b28b106551 --prerelease --latest=false --title 'Ownly Android v1.1.1 原始包归档' --notes '原版回装副本，版本码 11，SHA-256 b51e3fec88977a41743bc082e8ceb2ab1fef32e928c4632351d903c08d286a41'
+          curl -fsSL --retry 5 --retry-all-errors https://github.com/yyyao8/Ownly-APK/releases/download/archive-android-111-original/Ownly-original.apk -o backup.apk
+          cmp Ownly-original.apk backup.apk
