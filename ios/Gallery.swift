@@ -10,6 +10,8 @@ final class Gallery: XCTestCase {
             item.lifetime = .keepAlways
             item.name=title
             add(item)
+            print("Gallery step",title)
+            print(spring.debugDescription.prefix(6500))
         }
         func button(_ names:[String])->XCUIElement? {
             let all=spring.descendants(matching:.any)
@@ -19,10 +21,10 @@ final class Gallery: XCTestCase {
             }
             return nil
         }
-        spring.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.78)).press(forDuration:2.0)
+        spring.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.795)).press(forDuration:2.0)
         sleep(1)
         shot("edit")
-        if let edit=button(["Edit","编辑"]){edit.tap();sleep(1)}
+        if let edit=button(["Edit","编辑"]){edit.tap();sleep(2);shot("menu")}
         if let add=button(["Add Widget","Add Widgets","添加小组件","Add","添加"]){add.tap()}
         sleep(2)
         shot("picker")

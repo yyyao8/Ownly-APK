@@ -5,7 +5,43 @@ on:
 permissions:
   contents: read
 jobs:
+  gallery:
+    if: contains(github.event.head_commit.message, '[gallery]')
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - name: Install simulator build and verify WidgetKit gallery independently
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(d["udid"] for os,ds in sorted(json.load(sys.stdin)["devices"].items(),key=lambda item:"iOS-18" not in item[0]) if "iOS" in os for d in ds if "iPhone" in d["name"]))')
+          xcrun simctl boot "$udid" || xcrun simctl list devices booted | grep -F "$udid"
+          bun install --frozen-lockfile
+          bun run build
+          bun x cap sync ios
+          bash ios/build.sh prepare
+          gem install xcodeproj -v 1.27.0 --no-document --user-install
+          ruby ios/extension.rb
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$RUNNER_TEMP/OwnlyBuild" build -quiet
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$RUNNER_TEMP/OwnlyBuild/Build/Products/Release-iphonesimulator/App.app"
+          xcrun simctl listapps "$udid" | grep -F com.young.ownly
+          bash ios/gallery.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: springboard
+          path: gallery/
   build:
+    if: "!contains(github.event.head_commit.message, '[gallery]')"
     runs-on: macos-15-intel
     timeout-minutes: 35
     steps:
