@@ -6,7 +6,7 @@ tests=project.new_target(:ui_test_bundle, 'Gallery', :ios, '16.4')
 tests.add_dependency(app)
 tests.source_build_phase.add_file_reference(project.main_group.new_file('../Gallery.swift'))
 tests.build_configurations.each do |c|
-  c.build_settings.merge!({'GENERATE_INFOPLIST_FILE'=>'YES','TEST_TARGET_NAME'=>'App','SWIFT_VERSION'=>'5.0','PRODUCT_BUNDLE_IDENTIFIER'=>'com.young.ownly.gallery'})
+  c.build_settings.merge!({'PRODUCT_NAME'=>'Gallery','GENERATE_INFOPLIST_FILE'=>'YES','TEST_TARGET_NAME'=>'App','SWIFT_VERSION'=>'5.0','PRODUCT_BUNDLE_IDENTIFIER'=>'com.young.ownly.gallery'})
 end
 project.save
 s=Xcodeproj::XCScheme.new
