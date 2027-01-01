@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +27,7 @@ jobs:
           bun scripts/sync/auto.ts
           bun scripts/sync/bills.ts
           bun scripts/statements.ts
+          bun ios/channels.ts
           bun run build
           mkdir -p "$RUNNER_TEMP/ui"
           cp ios/ui.mjs "$RUNNER_TEMP/ui/"
@@ -57,3 +58,41 @@ jobs:
             sim-*.png
             gallery/
           if-no-files-found: warn
+  publish:
+    needs: build
+    if: contains(github.event.head_commit.message, '[ios-release]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: iphone
+      - name: Publish verified unsigned iOS builds only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/branches/ios --jq .commit.sha)" = "$GITHUB_SHA"
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.1.1
+          for kind in core widget;do
+            file=Ownly-v1.1.1-$kind.ipa
+            unzip -tq "$file"
+            unzip -Z1 "$file" > entries
+            grep -Fx Payload/App.app/App entries
+            if grep -E '(Probe.js|embedded.mobileprovision|App.app/_CodeSignature/)' entries;then exit 1;fi
+            if [[ "$kind" == widget ]];then grep -Fx Payload/App.app/PlugIns/Balance.appex/Balance entries;else ! grep -F '.appex/' entries || exit 1;fi
+          done
+          sha256sum *.ipa > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release create ios-v1.1.1 --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly iOS v1.1.1 · 自签预览' --notes-file ios/README.md *.ipa SHA256SUMS.txt
+          mkdir public
+          cd public
+          for file in Ownly-v1.1.1-{core,widget}.ipa; do
+            curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/ios-v1.1.1/$file" -o "$file"
+          done
+          sha256sum -c ../SHA256SUMS.txt
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.1.1
