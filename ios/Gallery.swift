@@ -11,13 +11,14 @@ final class Gallery: XCTestCase {
             item.name=title
             add(item)
             print("Gallery step",title)
-            print(spring.debugDescription.prefix(6500))
+            print(spring.debugDescription.split(separator:"\n").filter{$0.contains("Ownly") || $0.contains("SearchField") || $0.contains("Add Widget") || $0.contains("widget")}.prefix(25))
         }
         func button(_ names:[String])->XCUIElement? {
             let all=spring.descendants(matching:.any)
             for name in names {
-                let item=all.matching(NSPredicate(format:"label == %@",name)).firstMatch
-                if item.exists && item.isHittable {return item}
+                for item in all.matching(NSPredicate(format:"label == %@",name)).allElementsBoundByIndex {
+                    if item.isHittable && item.frame.width > 0 {return item}
+                }
             }
             return nil
         }
@@ -28,11 +29,12 @@ final class Gallery: XCTestCase {
         if let add=button(["Add Widget","Add Widgets","添加小组件","Add","添加"]){add.tap()}
         sleep(2)
         shot("picker")
-        let search=spring.searchFields.firstMatch
+        let search=spring.searchFields.matching(NSPredicate(format:"identifier != %@ AND placeholderValue != %@", "dewey-search-field", "App Library")).firstMatch
         XCTAssertTrue(search.waitForExistence(timeout:5))
         guard search.exists else{return}
         search.tap()
-        search.typeText("Ownly")
+        sleep(1)
+        spring.typeText("Ownly")
         sleep(2)
         shot("Ownly search")
         guard let ownly=button(["Ownly","Ownly 余额"]) else {XCTFail("Missing Ownly");return}
