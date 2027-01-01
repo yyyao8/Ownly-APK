@@ -1895,6 +1895,28 @@ function useUpdates(ready: boolean) {
   return {prompt, setPrompt, channel, buildName, releaseBody, switchPair, pairWarning, updateChecking, latestRelease, updateMessage, updateDownloading, updateInstalling, downloadPercent, packageName, installRelease, checkRelease};
 }
 
+function noticeSummary(body: string, version: string) {
+  const lines = body.trim().split(/\r?\n/);
+  if (lines[0]?.trim().replace(/^#+\s*/, "").replace(/^Ownly\s+/i, "").replace(/^v/i, "") === version) lines.shift();
+  const points = lines.map(line => line.trim()).filter(Boolean);
+  const bullets = points.filter(line => /^[-*•]\s*/.test(line));
+  if (version === "1.1.1" && points.includes("自动账单")) {
+    return "• 自动账单支持周期扣款、会员续费、分期和自动攒。\n• 左滑流水可隐藏、编辑或删除。\n• 支持微信、支付宝账单导入及 Excel、CSV 导入导出。\n• 优化同步和备份，可选仅 Wi-Fi 自动同步。\n\n自动账单默认关闭，启用后打开账本时补记，不会真实扣款。\n同一规则请只在一台设备上设置。";
+  }
+  const result: string[] = [];
+  let remaining = 200;
+  for (const line of bullets.length ? bullets : points) {
+    const sentence = line.match(/^.*?[。！？]/)?.[0] ?? line;
+    if (sentence.length > remaining) {
+      if (!result.length) result.push(Array.from(sentence).slice(0, remaining - 1).join("") + "…");
+      break;
+    }
+    result.push(sentence);
+    remaining -= sentence.length + 1;
+  }
+  return result.join("\n");
+}
+
 function UpdateNotice({updates:u}: {updates:ReturnType<typeof useUpdates>}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const busy = u.updateDownloading || u.updateInstalling;
@@ -1910,7 +1932,7 @@ function UpdateNotice({updates:u}: {updates:ReturnType<typeof useUpdates>}) {
     className="m-auto w-[90vw] max-w-sm rounded-3xl bg-white p-5 text-[var(--text)] shadow-xl backdrop:bg-black/25">
     <h2 id="update-title" className="font-[family-name:var(--font-ledger)] text-lg font-semibold">发现新版本 v{release.version}</h2>
     <p className="my-2 text-xs text-[var(--dim)]">当前版本 v{u.buildName || APP_VERSION}</p>
-    <div className="max-h-[42dvh] overflow-y-auto"><ReleaseNotes body={u.releaseBody}/></div>
+    <div tabIndex={0} style={{outline:"none",boxShadow:"none"}} className="max-h-[42dvh] overflow-y-auto"><ReleaseNotes body={noticeSummary(u.releaseBody, release.version)}/></div>
     <p role="status" className="mt-3 text-sm">{u.updateDownloading ? "正在下载…" + (u.downloadPercent == null ? "" : u.downloadPercent+"%") : u.updateMessage}</p>
     <div className="mt-4 grid grid-cols-2 gap-3 text-sm font-semibold">
       <button disabled={busy} onClick={defer} className="rounded-2xl bg-[var(--surface-alt)] py-3 disabled:opacity-60">稍后</button>
