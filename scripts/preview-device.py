@@ -38,6 +38,8 @@ def find(label, tap=True, field_index=0):
                 print("Found", label, flush=True)
                 return
         if i in (1,5,10): print(visible[:55],flush=True)
+        if label=="预览更新弹窗" and i in (3,8) and "我的" in visible and "关于 Ownly，查看版本信息" in visible:
+            find("关于 ownly")
         if i in (2,4,7) and label in ["关于 ownly","预览更新弹窗","加这个账户","新增账户","记上这一笔","自动转账"]:
             adb("input","swipe",350,1140,350,530,400)
     raise RuntimeError("Missing "+label)
@@ -95,6 +97,9 @@ find("12.34",False)
 print("Android 15: synthetic account and expense checked",mode,flush=True)
 if mode=="verify":
     find("打开我的栏目")
+    time.sleep(2)
+    adb("input","swipe",350,1210,350,350,600)
+    time.sleep(2)
     find("关于 ownly")
     find("预览更新弹窗")
     find("发现新版本",False)
