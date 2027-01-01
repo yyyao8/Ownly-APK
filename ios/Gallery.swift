@@ -48,22 +48,21 @@ final class Gallery: XCTestCase {
         ownly.tap()
         sleep(2)
         shot("Ownly widget")
-        guard let insert=button(["Add Widget","添加小组件"]) else {XCTFail("Missing add");return}
+        guard let insert=button([" Add Widget","Add Widget","添加小组件"]) else {XCTFail("Missing add");return}
         insert.tap()
         sleep(2)
         button(["Done","完成"])?.tap()
-        sleep(2)
+        sleep(10)
         shot("Ownly home")
         print("Ownly gallery and widget insertion passed")
         print(spring.debugDescription.split(separator:"\n").filter{$0.contains("123") || $0.contains("余额") || $0.contains("记一笔")})
-        let widget = spring.icons.matching(NSPredicate(format:"label CONTAINS %@ AND value CONTAINS %@", "Ownly", "Widget")).firstMatch
-        if widget.exists && widget.isHittable {
-            widget.tap()
+        if let widget = spring.icons.allElementsBoundByIndex.first(where:{$0.label.contains("Ownly") && $0.frame.width>110 && $0.isHittable}) {
+            widget.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
             sleep(5)
             if spring.buttons["Open"].exists { spring.buttons["Open"].tap() }
             let form=app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@", "记上这一笔")).firstMatch
             print("Widget opened form",form.waitForExistence(timeout:20))
             shot("After tapping widget")
-        }
+        }else{print("No large Ownly icon accessible")}
     }
 }
