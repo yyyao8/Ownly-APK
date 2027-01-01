@@ -1936,7 +1936,7 @@ function UpdateNotice({updates:u,closePreview}: {updates:ReturnType<typeof useUp
     className="m-auto w-[90vw] max-w-sm rounded-3xl bg-white p-5 text-[var(--text)] shadow-xl backdrop:bg-black/25">
     <h2 id="update-title" className="font-[family-name:var(--font-ledger)] text-lg font-semibold">发现新版本 v{release.version}</h2>
     <p className="my-2 text-xs text-[var(--dim)]">当前版本 v{u.buildName || APP_VERSION}</p>
-    <div tabIndex={0} role="region" aria-label="更新说明" style={{outline:"none",boxShadow:"none"}} className="max-h-[42dvh] overflow-y-auto"><ReleaseNotes body={closePreview ? previewSummary : noticeSummary(u.releaseBody ?? "",release.version)}/></div>
+    <div tabIndex={0} style={{outline:"none",boxShadow:"none"}} className="max-h-[42dvh] overflow-y-auto"><ReleaseNotes body={closePreview ? previewSummary : noticeSummary(u.releaseBody ?? "",release.version)}/></div>
     <p role="status" className="mt-3 text-sm">{u.updateDownloading ? "正在下载…" + (u.downloadPercent == null ? "" : u.downloadPercent+"%") : closePreview ? null : u.updateMessage}</p>
     <div className="mt-4 grid grid-cols-2 gap-3 text-sm font-semibold">
       <button disabled={busy} onClick={defer} className="rounded-2xl bg-[var(--surface-alt)] py-3 disabled:opacity-60">稍后</button>

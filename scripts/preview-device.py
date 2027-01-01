@@ -98,7 +98,7 @@ if mode=="verify":
     find("关于 ownly")
     find("预览更新弹窗")
     find("发现新版本",False)
-    find("本次更新",False)
+    find("稍后",False)
     time.sleep(1)
     with open("update-preview.png","wb") as f:
         subprocess.run(["adb","exec-out","screencap","-p"],stdout=f,check=True)
