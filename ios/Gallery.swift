@@ -3,6 +3,13 @@ import XCTest
 final class Gallery: XCTestCase {
     func testGallery() throws {
         let spring = XCUIApplication(bundleIdentifier:"com.apple.springboard")
+        // A freshly installed app must be launched before iOS offers its widgets.
+        let app = XCUIApplication()
+        app.launchEnvironment["OWNLY_TEST"]="A"
+        app.launch()
+        let done = app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@", "操作完成")).firstMatch
+        print("Synthetic ledger opened",done.waitForExistence(timeout:65))
+        sleep(5)
         XCUIDevice.shared.press(.home)
         sleep(2)
         func shot(_ title:String){
@@ -48,5 +55,15 @@ final class Gallery: XCTestCase {
         sleep(2)
         shot("Ownly home")
         print("Ownly gallery and widget insertion passed")
+        print(spring.debugDescription.split(separator:"\n").filter{$0.contains("123") || $0.contains("余额") || $0.contains("记一笔")})
+        let widget = spring.icons.matching(NSPredicate(format:"label CONTAINS %@ AND value CONTAINS %@", "Ownly", "Widget")).firstMatch
+        if widget.exists && widget.isHittable {
+            widget.tap()
+            sleep(5)
+            if spring.buttons["Open"].exists { spring.buttons["Open"].tap() }
+            let form=app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@", "记上这一笔")).firstMatch
+            print("Widget opened form",form.waitForExistence(timeout:20))
+            shot("After tapping widget")
+        }
     }
 }

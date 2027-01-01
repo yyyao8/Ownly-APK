@@ -2,6 +2,8 @@ require 'xcodeproj'
 Dir.chdir('ios/App')
 project=Xcodeproj::Project.open('App.xcodeproj')
 app=project.targets.find{|t|t.name=='App'}
+# Only the UI-test project embeds the existing simulator fixture.
+app.resources_build_phase.add_file_reference(project.main_group.new_file('../Probe.js'))
 tests=project.new_target(:ui_test_bundle, 'Gallery', :ios, '16.4')
 tests.add_dependency(app)
 tests.source_build_phase.add_file_reference(project.main_group.new_file('../Gallery.swift'))
