@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +42,7 @@ jobs:
           gem install xcodeproj -v 1.27.0 --no-document --user-install
           ruby ios/extension.rb
           bash ios/build.sh widget
+          python3 ios/audit.py
       - name: Simulator login, routing, read and quick entry
         timeout-minutes: 14
         run: bash ios/build.sh simulator
@@ -86,6 +87,7 @@ jobs:
             if grep -E '(Probe.js|embedded.mobileprovision|App.app/_CodeSignature/)' entries;then exit 1;fi
             if [[ "$kind" == widget ]];then grep -Fx Payload/App.app/PlugIns/Balance.appex/Balance entries;else ! grep -F '.appex/' entries || exit 1;fi
           done
+          python3 ios/audit.py
           sha256sum *.ipa > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release create ios-v1.1.1 --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly iOS v1.1.1 · 自签预览' --notes-file ios/README.md *.ipa SHA256SUMS.txt
