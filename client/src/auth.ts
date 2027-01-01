@@ -1,3 +1,4 @@
+import {ios,nativeSend} from "./ios";
 import { registerPlugin } from "@capacitor/core";
 // This module intentionally has no access to the local ledger or storage.
 // The only credential shipped with the client is the public project key.
@@ -17,7 +18,7 @@ async function send(path: string, method: "POST", token?: string, body?: object,
   const headers: Record<string, string> = { apikey: publicKey };
   if (token) headers.Authorization = "Bearer " + token;
   if (body) headers["Content-Type"] = "application/json";
-  const response = await fetch(originA + path, {
+  const response = ios ? await nativeSend(path,publicKey,token,body,cancel) : await fetch(originA + path, {
     method, headers, body: body ? JSON.stringify(body) : undefined,
     cache: "no-store", credentials: "omit", redirect: "error",
     referrerPolicy: "no-referrer", signal: cancel && AbortSignal.any ? AbortSignal.any([cancel,timeout]) : timeout,

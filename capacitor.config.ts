@@ -4,6 +4,7 @@ const config: CapacitorConfig = {
   appId: "com.young.ownly",
   appName: "Ownly",
   webDir: "client/dist",
-  server: { androidScheme: "https" },
+  loggingBehavior:"none",
+  server: { iosScheme:"capacitor", androidScheme: "https" },
 };
 export default config;

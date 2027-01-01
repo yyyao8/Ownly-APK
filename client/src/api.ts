@@ -2,11 +2,12 @@ import {blank,evaluate,type Command,type Bills} from "./bills";
 import {readLocalBills} from "./localData";
 import { dbToSnapshot, mergeEdit, readTables, writeTables, type SnapshotPayload } from "./localData";
 import type { Store, State } from "./book";
+import {ios} from "./ios";
 import { registerPlugin } from "@capacitor/core";
 
 type WidgetBridge = {
   network(): Promise<{wifi:boolean}>;
-  publish(args: { scope?:string; summary: Record<string, unknown>; acknowledged: string[] }): Promise<void>;
+  publish(args: { dates?:string[]; scope?:string; summary: Record<string, unknown>; acknowledged: string[] }): Promise<void>;
   pending(): Promise<{ rows: Array<Record<string, unknown>> }>;
   preview(args: {transparent: boolean}): Promise<{ images: string[] }>;
 };
@@ -54,9 +55,9 @@ let scope="local";
 export function selectWidget(store:Store|undefined|null,ledger="local"){
   mountedStore=store;
   scope=store===null?"locked":ledger;
-  if(!isAndroid())return;
+  if(!isAndroid()&&!ios)return;
   if(store===null){
-    void serialize(()=>widget.publish({scope:"locked",acknowledged:[],summary:{}})).catch(()=>{});
+    void serialize(()=>widget.publish({scope:"locked",dates:[],acknowledged:[],summary:{}})).catch(()=>{});
   }else if(store){
     void createApi(store).getSnapshot({}).catch(()=>{});
   }
@@ -134,7 +135,7 @@ const ledger: Api = {
       catch(error){billError=error instanceof Error?error.message:"自动记账未完成，请核对账本"}
     }
     const snapshot=dbToSnapshot(bills.rules.length?(await load()).tables:tables);
-    if(store===mountedStore)await publishWidgetSnapshot(snapshot, acknowledged);
+    if(store===mountedStore)await publishWidgetSnapshot(snapshot, acknowledged,bills);
     return { bills,billError,hasData: true, fetchedAt: new Date().toISOString(), source: "local", syncError: null, snapshot };
   },
   async upsertFinanceRows({ rows,command }) {
@@ -212,7 +213,12 @@ function isAndroid(): boolean {
   return typeof window !== "undefined" && /Android/i.test(window.navigator.userAgent);
 }
 
-async function publishWidgetSnapshot(snapshot: SnapshotPayload, acknowledged: string[]): Promise<void> {
+async function publishWidgetSnapshot(snapshot: SnapshotPayload, acknowledged: string[],bills?:Bills): Promise<void> {
+  if(ios){
+    const balance=(snapshot.accounts??[]).filter(a=>!a.archived).reduce((n,a)=>n+(a.balance??a.openingBalance??0),0);
+    await widget.publish({summary:{balance},acknowledged:[],dates:bills?.rules.filter(r=>r.enabled&&r.next).map(r=>r.next)}).catch(()=>{});
+    return;
+  }
   if (!isAndroid()) return;
   const now = new Date(Date.now() + 8 * 3600000);
   const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;

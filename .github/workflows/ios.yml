@@ -1,0 +1,44 @@
+name: Ownly iOS
+on:
+  push:
+    branches: [ios]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - name: Verify ledger and prepare native resources
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run test:local-data
+          bun scripts/sync/account.ts
+          bun scripts/sync/auto.ts
+          bun scripts/sync/bills.ts
+          bun scripts/statements.ts
+          bun run build
+          bun x cap sync ios
+          bash ios/build.sh prepare
+      - name: Build unsigned iPhone core
+        run: bash ios/build.sh core
+      - name: Simulator login, routing, read and quick entry
+        run: bash ios/build.sh simulator
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone
+          path: |
+            *.ipa
+            sim-*.png
+          if-no-files-found: warn

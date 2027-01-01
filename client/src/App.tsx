@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {ios,ipa,iosInfo,service} from "./ios";
 import { officialUpdate } from "./officialUpdate";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { BillsPage,useLink } from "./BillsPage";
@@ -1660,6 +1661,8 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
   onBack: () => void;
 }) {
   const {account}=useBook();
+  const [info,setInfo]=useState<{widget:boolean;shared:boolean}>();
+  useEffect(()=>{if(ios)void iosInfo.info().then(setInfo)},[]);
   const [transparent, setTransparent] = useState(false);
   const [images, setImages] = useState<string[] | null>(null);
   useEffect(() => {
@@ -1671,7 +1674,9 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
   return (
     <SubPage title="小组件预览" Icon={LayoutGrid} iconClassName="text-[#3e7cb1]"
       closing={closing} onBack={onBack} backLabel="返回我的">
-      <section className="rounded-3xl bg-[#edf7fa] px-4 py-5 text-[#193447]">
+      {ios?<section className="glass rounded-3xl p-5 text-sm leading-relaxed"><h3 className="mb-2 font-semibold">Ownly 余额</h3>
+        {info?.widget ? (info.shared?"长按主屏幕，添加 Ownly。小组件显示当前账本余额，轻点打开记账。切换账本后系统刷新可能有延迟。":"当前签名没有共享权限，小组件仅可打开记账。"):"核心版不含桌面小组件。可下载小组件版，余额显示需有效的 App Group 签名。"}
+      </section>:<section className="rounded-3xl bg-[#edf7fa] px-4 py-5 text-[#193447]">
         <p className="text-sm">点击卡片选择账户，点眼睛隐藏金额。{account?"显示当前账号的本机账本，点加号打开应用记账。":"点加号直接在本地记账。"}</p>
         <div className="mt-4 flex justify-center gap-2">
           {["纯白背景","透明玻璃"].map((name,i) => (
@@ -1687,7 +1692,7 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
               <figcaption className="mt-2 text-sm">{["小尺寸 2×2","中尺寸 4×2","大尺寸 4×4"][i]}</figcaption>
             </figure>
           ))}
-      </section>
+      </section>}
     </SubPage>
   );
 }
@@ -1697,7 +1702,7 @@ type MineInfoPageId = "profile" | "categories" | "reminders" | "about";
 function InstalledVersion(){
   const [name,setName]=useState("");
   useEffect(()=>{
-    void appUpdater.getChannel().then(({version,channel})=>setName(version||APP_VERSION+(channel==="test"?"-test":""))).catch(()=>{});
+    void (ios?iosInfo.info().then(x=>({version:x.version,channel:"official"})):appUpdater.getChannel()).then(({version,channel})=>setName(version||APP_VERSION+(channel==="test"?"-test":""))).catch(()=>{});
   },[]);
   return name?<span className="shrink-0 text-xs text-[var(--dim)]">v{name}</span>:null;
 }
@@ -1772,7 +1777,7 @@ function useUpdates(ready: boolean) {
   const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
   useEffect(() => {
     let active = true;
-    void appUpdater.getChannel().then(({ channel: detected, version }) => {
+    void (ios?iosInfo.info().then(x=>({version:x.version,channel:"official" as const})):appUpdater.getChannel()).then(({ channel: detected, version }) => {
       if (active) {
         setChannel(detected===(betaBuild?"test":"official")?detected:null);
         setBuildName(version ?? "");
@@ -1786,6 +1791,16 @@ function useUpdates(ready: boolean) {
   const installRelease = async (url: string, source = "") => {
     if (updateBusy.current) return;
     updateBusy.current = true;
+    if(ios){
+      try{
+        if(!latestRelease||latestRelease.url!==url)return;
+        await service.openIPA({version:latestRelease.version});
+        setPrompt(false);
+        setUpdateMessage("下载后请用相同 Apple ID 和签名工具覆盖安装。");
+      }catch{setUpdateMessage("无法打开下载链接，请稍后再试。")}
+      finally{updateBusy.current=false}
+      return;
+    }
     if (source) setLatestRelease(null);
     setPackageName(source);
     setUpdateDownloading(true);
@@ -1831,10 +1846,20 @@ function useUpdates(ready: boolean) {
     setLatestRelease(null);
     setUpdateMessage("");
     try {
-      const endpoint = target === "test"
+      const endpoint = ios || target === "test"
         ? "https://api.github.com/repos/yyyao8/Ownly-APK/releases?per_page=100"
         : "https://api.github.com/repos/yyyao8/Ownly-APK/releases/latest";
       const payload = await requestRelease(endpoint) as Release | Release[];
+      if(ios){
+        if(!Array.isArray(payload))throw Error();
+        const info=await iosInfo.info();
+        const {next,body}=ipa(payload,info.version,info.widget);
+        if(startup&&(!next||interrupted.current||document.hidden||document.querySelector('[role="dialog"],dialog[open],input:focus,textarea:focus,select:focus')))return;
+        setLatestRelease(next);setReleaseBody(body);
+        setUpdateMessage(next?"下载 IPA 后需自行签名安装":"已是最新版本");
+        if(startup&&next)setPrompt(true);
+        return;
+      }
       if (betaBuild && target === "test" && channel === "test" && Array.isArray(payload)) {
         const next = refreshPair(payload, confirmedPair ?? undefined);
         if (next) {
@@ -1914,7 +1939,7 @@ function UpdateNotice({updates:u}: {updates:ReturnType<typeof useUpdates>}) {
     <p role="status" className="mt-3 text-sm">{u.updateDownloading ? "正在下载…" + (u.downloadPercent == null ? "" : u.downloadPercent+"%") : u.updateMessage}</p>
     <div className="mt-4 grid grid-cols-2 gap-3 text-sm font-semibold">
       <button disabled={busy} onClick={defer} className="rounded-2xl bg-[var(--surface-alt)] py-3 disabled:opacity-60">稍后</button>
-      <button disabled={busy} onClick={()=>void u.installRelease(release.url)} className="rounded-2xl bg-[var(--accent)] py-3 text-white disabled:opacity-60">立即更新</button>
+      <button disabled={busy} onClick={()=>void u.installRelease(release.url)} className="rounded-2xl bg-[var(--accent)] py-3 text-white disabled:opacity-60">{ios?"下载 IPA":"立即更新"}</button>
     </div>
   </dialog>;
 }
@@ -2058,7 +2083,7 @@ function MineInfoPage({
                   onClick={() => void installRelease(latestRelease.url)}
                   className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-60"
                 >
-                  <Download size={16} aria-hidden />{updateDownloading ? "正在下载…" : updateInstalling ? "等待安装授权…" : "下载最新版"}
+                  <Download size={16} aria-hidden />{updateDownloading ? "正在下载…" : updateInstalling ? "等待安装授权…" : ios?"下载 IPA":"下载最新版"}
                 </button>
               </div>
             ) : null}
@@ -8085,6 +8110,15 @@ export function App() {
     };
   }, [subPage]);
 
+  useEffect(()=>{
+    if(!ios)return;
+    let alive=true;
+    const handle=CapacitorApp.addListener("appUrlOpen",({url})=>{
+      if(!alive||url!=="ownly://record"||document.querySelector('dialog[open],[role=dialog],input:focus,textarea:focus'))return;
+      setPendingRecordSheet(true);selectTab("records");
+    });
+    return ()=>{alive=false;void handle.then(h=>h.remove())};
+  },[tab,subPage]);
   const snapshotQuery = useQuery({
     queryKey: ["finance-snapshot"],
     queryFn: () => api.getSnapshot({}),
