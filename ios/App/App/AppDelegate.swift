@@ -200,10 +200,17 @@ class AppDelegate:UIResponder,UIApplicationDelegate {
 private final class Reporter:NSObject,WKScriptMessageHandler {
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
         guard let value=message.body as? String else{return}
+        var report=value
+        if value.contains(" passed") && hasWidget {
+            if let amount=sharedDefaults?.double(forKey:"balance"){
+                report+=" widget="+String(amount)
+            }else{report+=" group unavailable"}
+        }
         let path=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("probe.txt")
-        try? value.write(to:path,atomically:true,encoding:.utf8)
+        try? report.write(to:path,atomically:true,encoding:.utf8)
     }
 }
+import CryptoKit
 enum Probe {
     static func reply(_ r:URLRequest,_ path:String,_ call:CAPPluginCall){
         let site=ProcessInfo.processInfo.environment["OWNLY_TEST"] ?? "A"
@@ -214,7 +221,15 @@ enum Probe {
         if path.hasPrefix("/auth/v1/token") {
             result=["access_token":"mock-"+site,"refresh_token":"mock-refresh-"+site,"user":["id":user,"email":site+"@example.invalid","email_confirmed_at":"2026-01-01"]]
         } else if path=="/functions/v1/ownly-sync",r.value(forHTTPHeaderField:"Authorization")=="Bearer mock-"+site {
-            if body?["action"] as? String=="read",body?["ledger"] as? String==ledger {result["head"]=0}
+            if body?["action"] as? String=="read",body?["ledger"] as? String==ledger {
+                let balance=site=="A" ? 123 : 456
+                let payload=#"{"accounts":[{"id":"demo","name":"Synthetic","openingBalance":\#(balance),"openingDate":"2026-01-01"}],"asset_records":[],"installment_details":[],"deposits":[],"goals":[],"allocations":[],"salaries":[],"subscriptions":[],"records":[]}"#
+                result["head"]=1
+                result["revision"]=1
+                result["payload"]=payload
+                result["digest"]=SHA256.hash(data:Data(payload.utf8)).map{String(format:"%02x",$0)}.joined()
+                result["saved"]="2026-01-01T15:20:00Z"
+            }
             else if body?["action"] as? String != "route" {call.reject("wrong ledger");return}
         } else {call.reject("unhandled");return}
         let data=try! JSONSerialization.data(withJSONObject:result)

@@ -19,10 +19,16 @@
   }
   document.querySelector("#remember").click();
   await click("登录");await click("打开我的栏目");await click("同步中心");await click("检查并同步");
-  await wait(()=>document.body.innerText.includes("暂无账本"),"read");
+  const expected=site==="A"?"123.00":"456.00";
+  await wait(()=>document.body.innerText.includes(expected),"read");
+  if(document.body.innerText.includes(site==="A"?"456.00":"123.00"))throw Error("cross site");
+  await click("下载并替换本机账号账本");await click("确认下载并替换本机账号账本");
+  await wait(()=>document.body.innerText.includes("操作完成"),"download");
+  await wait(()=>[...document.querySelectorAll("td")].filter(el=>el.textContent.includes(expected)).length===2,"balance");
+  await delay(1000);
   const vault=m=>window.Capacitor.nativePromise("SessionVault",m,{});
   if(JSON.parse((await vault("load")).value).refresh!=="mock-refresh-"+site)throw Error("vault");
   await vault("clear");if((await vault("load"))?.value)throw Error("clear");
-  report("passed capacitor://localhost grant route read and Keychain");
+  report("passed capacitor://localhost grant route read confirmed download balance and Keychain");
  }catch(e){report("failed "+String(e).substring(0,100))}
 })();

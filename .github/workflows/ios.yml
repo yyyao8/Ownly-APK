@@ -32,6 +32,11 @@ jobs:
           bash ios/build.sh prepare
       - name: Build unsigned iPhone core
         run: bash ios/build.sh core
+      - name: Build WidgetKit companion
+        run: |
+          gem install xcodeproj -v 1.27.0 --no-document --user-install
+          ruby ios/extension.rb
+          bash ios/build.sh widget
       - name: Simulator login, routing, read and quick entry
         run: bash ios/build.sh simulator
       - if: always()

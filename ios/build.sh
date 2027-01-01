@@ -21,6 +21,12 @@ fi
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -derivedDataPath "$derived" -destination "generic/platform=$platform" "${flags[@]}" build -quiet
 if [[ "$mode" != simulator ]];then
   app="$derived/Build/Products/Release-iphoneos/App.app"
+  if [[ "$mode" == widget ]]; then
+    test -s "$app/PlugIns/Balance.appex/Balance"
+    plutil -p "$app/PlugIns/Balance.appex/Info.plist"
+  else
+    test ! -d "$app/PlugIns/Balance.appex"
+  fi
   plutil -p "$app/Info.plist" | grep -E 'CFBundle(Identifier|ShortVersionString|Version)'
   test ! -f "$app/Probe.js"
   test -s "$app/public/index.html"
@@ -34,9 +40,9 @@ if [[ "$mode" != simulator ]];then
 fi
 app="$derived/Build/Products/Release-iphonesimulator/App.app"
 cp ios/Probe.js "$app/Probe.js"
-codesign --force --sign - "$app"
+codesign --force --preserve-metadata=entitlements --sign - "$app"
 udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for os,ds in reversed(list(json.load(sys.stdin)["devices"].items())) if "iOS" in os for d in ds if "iPhone" in d["name"]))')
-xcrun simctl boot "$udid"
+if ! xcrun simctl list devices booted | grep -q "$udid"; then xcrun simctl boot "$udid"; fi
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
 id=com.young.ownly
