@@ -39,6 +39,9 @@ sleep 22
 adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell input keyevent 82
 adb shell wm size
+curl -fsSL --retry 3 https://github.com/yyyao8/Ownly-APK/releases/download/v1.1.0.10-test/Ownly-v1.1.0.10-test.apk -o beta.apk
+echo 'ad25aa1a7e035d69fc99866b672651a9169c234c7dfcd80889920acdb5919658  beta.apk' | sha256sum -c -
+adb install -r beta.apk
 adb install -r old.apk
 first=$(adb shell dumpsys package "$pkg" | grep -m1 'firstInstallTime=')
 test -n "$first"
@@ -48,9 +51,14 @@ adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/.MainActivity"
 python3 scripts/stable-device.py baseline
 adb shell am force-stop "$pkg"
-adb install -r Ownly-v1.1.0.apk
+adb install -r Ownly-v1.1.1.apk
 adb shell dumpsys package "$pkg" > "$RUNNER_TEMP/check"
 grep -F "$first" "$RUNNER_TEMP/check"
-grep -F 'versionCode=10 ' "$RUNNER_TEMP/check"
+grep -F 'versionCode=11 ' "$RUNNER_TEMP/check"
 adb shell am start -W -n "$pkg/.MainActivity"
 python3 scripts/stable-device.py verify
+
+adb shell pm list packages | tr -d '\r' > "$RUNNER_TEMP/packages"
+grep -Fx 'package:com.young.ownly' "$RUNNER_TEMP/packages"
+grep -Fx 'package:com.young.ownly.test' "$RUNNER_TEMP/packages"
+echo 'Signed official and beta packages coexist on Android 15'

@@ -14,8 +14,8 @@ Object.assign(w,{indexedDB,TextEncoder,TextDecoder,ResizeObserver:class {observe
 const wait=(ms=100)=>new Promise(r=>setTimeout(r,ms));
 const email="tester@example.invalid",owner=randomUUID(),ledger=randomUUID(),token=randomUUID();
 const code=String(Math.floor(Math.random()*1000000)).padStart(6,"0");
-const installed=rollback?"1.1.6-test":"1.1.7-test";
-let invalidOwner=false,offline=false,saved,refresh=randomUUID();const downloads=[];
+const installed=rollback?"1.1.9-test":"1.1.0.10-test";
+let routeDown=false,invalidOwner=false,offline=false,saved,refresh=randomUUID();const downloads=[];
 let trace=false,manualFailure="";
 const stages=[];
 async function observeStage(){
@@ -28,17 +28,17 @@ w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['
  nativePromise:async(_,method,args)=>{
    if(method==="load"){await observeStage();return {value:saved}}
    if(method==="save")saved=args.value;
-   if(method==="clear"){await observeStage();saved=undefined;}
+   if(method==="clear"){saved=undefined;}
    if(method==="getChannel")return {version:installed,channel:"test"};
    if(method==="downloadApk")downloads.push(args.url);
    return {};
  }};
 const state={owner,ledger,site:"B"};
 const base="https://github.com/yyyao8/Ownly-APK/releases/download/";
-const pair="rollback-v1.1.7-prev1.1.6-r1-c22";
+const pair="rollback-v1.1.0.10-prev1.1.9-r1-c25";
 const release=(tag,name)=>({tag_name:tag,prerelease:true,assets:[{name,state:"uploaded",size:10,browser_download_url:base+tag+"/"+name}]});
-const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.6-test.apk"),
- release("v1.1.7-test","Ownly-v1.1.7-test.apk"),release("v1.1.6-test","Ownly-v1.1.6-test.apk")];
+const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.9-test.apk"),
+ release("v1.1.0.10-test","Ownly-v1.1.0.10-test.apk"),release("v1.1.9-test","Ownly-v1.1.9-test.apk")];
 let writes=0,bad=0,reads=0,version;
 const response=data=>new Response(JSON.stringify(data));
 w.fetch=async(url,opts)=>{
@@ -66,7 +66,7 @@ w.fetch=async(url,opts)=>{
  if(opts.headers.Authorization!=="Bearer "+token)bad++;
  if(u.pathname==="/auth/v1/logout")return new Response(null,{status:204});
  if(u.pathname!=="/functions/v1/ownly-sync")bad++;
- if(data.action==="route"){await observeStage();return response(state)}
+ if(data.action==="route"){await observeStage();if(routeDown)return new Response(null,{status:503});return response(state)}
  if(data.action==="read"){reads++;return response({...state,head:writes,...version})}
  if(data.action!=="push"||data.base!==0||JSON.parse(data.payload).records.length!==1||data.payload.includes("widget_receipts"))bad++;
  version={revision:1,digest:data.digest,payload:data.payload};writes++;
@@ -128,11 +128,15 @@ if(!rollback){
  assert.ok(doc.querySelector("[data-mine]").textContent.includes("v"+installed));
  await click("同步中心");
  assert.equal(button("自动同步").getAttribute("aria-checked"),"false");
+ assert.ok(doc.body.textContent.includes("未核对"));
+ await click("仅 Wi-Fi 下自动同步");
+ assert.equal(button("仅 Wi-Fi 下自动同步").getAttribute("aria-checked"),"true");
  await click("自动同步");await click("确认开启自动同步");
  assert.equal(button("自动同步").getAttribute("aria-checked"),"true");
  await click("自动同步");
  assert.equal(saved,undefined);assert.equal(reads+writes,0);
  await click("检查并同步");assert.equal(writes,0);
+ assert.ok(doc.body.textContent.includes("暂无账本"));
  await click("核对原本地账本并迁移");assert.equal(writes,0);
  const label="确认复制原本地账本到此账号并上传";
  assert.equal(button(label).disabled,true);set("[placeholder='输入当前邮箱确认上传']",email);
@@ -143,6 +147,7 @@ if(!rollback){
  assert.equal(doc.querySelector("[data-mine] dd")?.textContent,"1");
  await click("备份中心");
  assert.ok(button("查看云端备份"));
+ await click("查看云端备份");assert.match(doc.body.textContent,/可恢复/);
  const backup=doc.querySelector("#account-backup button");assert.match(backup.textContent,/核对本机备份 · \d{4}/);backup.click();await wait();await click("确认恢复这份本机备份");
  await click("返回我的");await wait(300);await click("个人与设置");
  await click("退出账号，返回登录页");
@@ -178,19 +183,33 @@ if(!rollback){
  assert.deepEqual(stages,["正在检查登录状态…","正在连接服务器…"]);
  assert.equal(doc.querySelector(".restore-art"),null);
  console.log("Live restoration stages, overview, missing credentials and offline recovery passed");
- await click("仅本地使用");offline=false;
+ assert.ok(saved);offline=false;trace=false;routeDown=true;
+ await restart();assert.ok(button("登录")&&button("重试恢复登录"));
+ assert.equal(JSON.parse(saved).refresh,refresh);
+ assert.ok(!doc.body.textContent.includes(email));
+ routeDown=false;await click("重试恢复登录");await wait(450);
+ assert.equal(doc.querySelector("header h1")?.textContent,"总览");
+ await click("打开我的栏目");await click("同步中心");
+ assert.equal(button("仅 Wi-Fi 下自动同步").getAttribute("aria-checked"),"true");
+ await click("返回我的");await wait(300);await click("个人与设置");await click("退出账号，返回登录页");
+ assert.equal(saved,undefined);
+ console.log("Rotated session retained through ledger outage, retry and scoped Wi-Fi setting passed");
+ await click("仅本地使用");
  assert.ok(!doc.body.textContent.includes(email));
 }else await click("仅本地使用");
 await click("打开我的栏目");if(!rollback){assert.equal(doc.querySelector("[data-mine] dd")?.textContent,"1");assert.ok(button("同步中心"));assert.ok(button("备份中心"));}await click("关于 Ownly");await click("检查更新");
 assert.ok(doc.body.textContent.includes("暂无安装包"));
 if(rollback){
- await click("下载更新");
- assert.equal(downloads[0],base+"v1.1.7-test/Ownly-v1.1.7-test.apk");
+ assert.equal(button("下载最新版"),undefined);
+ assert.equal(downloads.length,0);
 }else{
  const target=[...doc.querySelectorAll("button")].find(b=>b.textContent.includes("本地回退包"));
  target.click();await wait();
- assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.6-test.apk");
+ assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.9-test.apk");
+ feed.unshift(release("v1.1.0.11-test","Ownly-v1.1.0.11-test.apk"));
+ await click("检查更新");await click("下载最新版");
+ assert.equal(downloads[1],base+"v1.1.0.11-test/Ownly-v1.1.0.11-test.apk");
 }
 assert.equal(bad,0);
-console.log("Release UI passed",installed,rollback?"normal upgrade":"registration, manual copy, logout and rollback");
+console.log("Release UI passed",installed,rollback?"manual upgrade required":"registration, manual copy, logout and rollback");
 dom.window.close();

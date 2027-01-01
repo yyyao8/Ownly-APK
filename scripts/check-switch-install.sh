@@ -44,10 +44,12 @@ install() {
   echo "$installed"
 }
 install prior.apk 15 1.1.2-cloud.1-test
-install normal.apk 21 1.1.6-test
+install normal.apk 24 1.1.9-test
 for round in 1 2; do
-  install Ownly-v1.1.7-test.apk 22 1.1.7-test
-  install Ownly-local-v1.1.6-test.apk 22 1.1.6-test
+  install Ownly-v1.1.0.10-test.apk 25 1.1.0.10-test
+  install Ownly-local-v1.1.9-test.apk 25 1.1.9-test
 done
-install Ownly-v1.1.7-test.apk 22 1.1.7-test
+install Ownly-v1.1.0.10-test.apk 25 1.1.0.10-test
 echo "Repeated same-code installs passed on Android 15"
+
+python3 scripts/sync/android-bills.py

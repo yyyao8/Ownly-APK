@@ -1,3 +1,4 @@
+import {suspend,type Bills} from "./bills";
 import { dbToSnapshot, readTables, type DbData } from "./localData";
 import { SyncError, type login } from "./auth";
 export type Session = Awaited<ReturnType<typeof login>>;
@@ -33,7 +34,7 @@ export async function digest(payload:string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
     n=>n.toString(16).padStart(2,"0")).join("");
 }
-export type State={seq:number; book:DbData; base:number; synced:string; dirty:boolean; editSeq?:number; lastSync?:{base:number;at:string}; backupTime?:{id:number;at:string}; backups:number[]};
+export type State={bills?:Bills;seq:number; book:DbData; base:number; synced:string; dirty:boolean; editSeq?:number; lastSync?:{base:number;at:string}; backupTime?:{id:number;at:string}; backups:number[]};
 export function storeFor(session:Session){
   // No changes to the original database or widget receipts.
   const name="ownly-account-v1-"+session.owner+"-"+session.ledger;
@@ -80,11 +81,16 @@ export function storeFor(session:Session){
     encode(result.book);
     return result;
   }
-  async function save(current:State,changes:Partial<Pick<State,"book"|"base"|"synced"|"dirty">>,backup=false){
+  async function save(current:State,changes:Partial<Pick<State,"bills"|"book"|"base"|"synced"|"dirty">>,backup=false){
     const next={...current,...changes,seq:current.seq+1};
     // Restored snapshots and edits from older clients require explicit review.
     const reviewOnly=current.dirty&&current.editSeq!==current.seq;
     next.editSeq=changes.dirty&&!backup&&!reviewOnly?next.seq:undefined;
+    if(changes.bills&&!changes.book&&current.dirty&&!reviewOnly)next.editSeq=next.seq;
+    if(backup&&next.bills){
+      next.bills=structuredClone(next.bills);
+      suspend(next.bills,"下载或恢复后请重新核对");
+    }
     if(!next.dirty && changes.synced && changes.base)
       next.lastSync={base:next.base,at:new Date().toISOString()};
     encode(next.book);

@@ -7,8 +7,8 @@ android {
         applicationId "com.young.ownly"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 10
-        versionName "1.1.0"
+        versionCode 11
+        versionName "1.1.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +22,8 @@ android {
             dimension "channel"
         }
         beta {
-            versionCode 22
-            versionName (project.findProperty('ownlyLocalFallback') ?: '1.1.7')
+            versionCode 25
+            versionName (project.findProperty('ownlyLocalFallback') ?: '1.1.0.10')
             dimension "channel"
             applicationIdSuffix ".test"
             versionNameSuffix "-test"

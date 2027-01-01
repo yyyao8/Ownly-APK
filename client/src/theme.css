@@ -397,3 +397,17 @@ html[data-hatch-view="widget"][data-hatch-size="watch_round"] {
   --amber: #eda93f;
   --clay: #e58a72;
 }
+
+/* Reserve enough vertical space for income bars even on short screens. */
+.page-fit:has(section[aria-label="收入统计"]) {
+  min-height: 38rem;
+}
+@media (max-height: 800px) {
+  main:has(section[aria-label="收入统计"]) { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 370px) {
+  section[aria-label="收入统计"] { padding-inline: 0.75rem; }
+  section[aria-label="收入统计"] > div:first-child { gap: 0.35rem; }
+  section[aria-label="收入统计"] h2 { white-space: nowrap; font-size: 1rem; }
+  [aria-label="收入统计周期"] button { padding-inline: 0.55rem; }
+}

@@ -9,17 +9,17 @@ const dir=process.env.BUNDLE_DIR||"client/dist", rollback=!!process.env.ROLLBACK
 const dom=new JSDOM(readFileSync(dir+"/index.html","utf8"),{url:"https://localhost/",runScripts:"outside-only",pretendToBeVisual:true});
 const w=dom.window, doc=w.document;
 Object.defineProperty(w,"crypto",{value:webcrypto});
-Object.assign(w,{indexedDB,TextEncoder,TextDecoder,ResizeObserver:class {observe(){} disconnect(){} unobserve(){}},
+Object.assign(w,{indexedDB,structuredClone,TextEncoder,TextDecoder,ResizeObserver:class {observe(){} disconnect(){} unobserve(){}},
  matchMedia:()=>({matches:true,addEventListener(){},removeEventListener(){}}),scrollTo(){}});
 const wait=(ms=100)=>new Promise(r=>setTimeout(r,ms));
 const email="tester@example.invalid",owner=randomUUID(),ledger=randomUUID(),token=randomUUID();
 const code=String(Math.floor(Math.random()*1000000)).padStart(6,"0");
-const scenario=process.argv[2]||"current", legacy=scenario==="old";
-const installed=legacy?"1.0.8":"1.1.0";
+const scenario=process.argv[2]||"current", legacy=scenario.startsWith("old");
+const installed=legacy?"1.1.0":"1.1.1";
 let checks=0, installs=0;
 w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
 w.HTMLDialogElement.prototype.close=function(){this.open=false};
-let invalidOwner=false,offline=false,saved,refresh=randomUUID();const downloads=[];
+let routeDown=false,invalidOwner=false,offline=false,saved,refresh=randomUUID();const downloads=[];
 let trace=false,manualFailure="";
 const stages=[];
 async function observeStage(){
@@ -32,7 +32,7 @@ w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['
  nativePromise:async(_,method,args)=>{
    if(method==="load"){await observeStage();return {value:saved}}
    if(method==="save")saved=args.value;
-   if(method==="clear"){await observeStage();saved=undefined;}
+   if(method==="clear"){saved=undefined;}
    if(method==="getChannel")return {version:installed,channel:"official"};
    if(method==="downloadApk"){downloads.push(args.url);await wait(40);if(scenario==="failed")throw new Error()}
    if(method==="installApk")installs++;
@@ -40,7 +40,7 @@ w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['
  }};
 const state={owner,ledger,site:"B"};
 const base="https://github.com/yyyao8/Ownly-APK/releases/download/";
-const tag=legacy||scenario==="current"?"v1.1.0":"v1.2.0";
+const tag=legacy||scenario==="current"?"v1.1.1":"v1.1.2";
 const name="Ownly-"+tag+".apk",url=base+tag+"/"+name;
 const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):
  {tag_name:tag,draft:false,prerelease:false,body:"本次更新 · 登录 <img>",assets:[{name,state:"uploaded",size:10,browser_download_url:url}]};
@@ -77,7 +77,7 @@ w.fetch=async(url,opts)=>{
  if(opts.headers.Authorization!=="Bearer "+token)bad++;
  if(u.pathname==="/auth/v1/logout")return new Response(null,{status:204});
  if(u.pathname!=="/functions/v1/ownly-sync")bad++;
- if(data.action==="route"){await observeStage();return response(state)}
+ if(data.action==="route"){await observeStage();if(routeDown)return new Response(null,{status:503});return response(state)}
  if(data.action==="read"){reads++;return response({...state,head:writes,...version})}
  if(data.action!=="push"||data.base!==0||JSON.parse(data.payload).records.length!==1||data.payload.includes("widget_receipts"))bad++;
  version={revision:1,digest:data.digest,payload:data.payload};writes++;
@@ -96,11 +96,20 @@ const button=s=>[...doc.querySelectorAll("button")].find(b=>b.textContent.trim()
 const click=async s=>{for(let i=0;i<40&&!button(s);i++)await wait();assert.ok(button(s),"Missing "+s);button(s).click();await wait(240)};
 const set=(q,value)=>{const el=doc.querySelector(q);Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,"value").set.call(el,value);el.dispatchEvent(new w.Event("input",{bubbles:true}))};
 await wait(450);
-if(legacy){
- await click("打开我的栏目");await click("关于 Ownly");await click("检查更新");
+if(legacy||scenario==="manual"){
+ await click("仅本地使用");await wait(300);
+ assert.equal(checks,1);
+ const popup=doc.querySelector("dialog[open]");
+ assert.ok(popup&&popup.textContent.includes(tag)&&popup.textContent.includes(installed)&&popup.textContent.includes(feed.body.trim()));
+ if(scenario==="old-start"){
+   await click("立即更新");assert.deepEqual(downloads,[url]);assert.equal(installs,1);
+   console.log("v1.1.0 cold launch notice and immediate update passed");dom.window.close();process.exit(0);
+ }
+ await click("稍后");await click("打开我的栏目");await click("关于 Ownly");await click("检查更新");
  assert.ok(doc.body.textContent.includes(feed.body.trim()));
- await click("下载更新");assert.deepEqual(downloads,[url]);assert.equal(installs,1);
- console.log("Old stable manual update passed");dom.window.close();process.exit(0);
+ if(!legacy)assert.ok(doc.body.textContent.indexOf("下载最新版")<doc.body.textContent.indexOf(feed.body.trim()));
+ await click(legacy?"下载更新":"下载最新版");assert.deepEqual(downloads,[url]);assert.equal(installs,1);
+ console.log(installed,"manual stable download passed");dom.window.close();process.exit(0);
 }
 assert.equal(checks,0);
 if(scenario!=="current"){
@@ -168,11 +177,15 @@ if(scenario!=="current"){
  assert.ok(doc.querySelector("[data-mine]").textContent.includes("v"+installed));
  await click("同步中心");
  assert.equal(button("自动同步").getAttribute("aria-checked"),"false");
+ assert.ok(doc.body.textContent.includes("未核对"));
+ await click("仅 Wi-Fi 下自动同步");
+ assert.equal(button("仅 Wi-Fi 下自动同步").getAttribute("aria-checked"),"true");
  await click("自动同步");await click("确认开启自动同步");
  assert.equal(button("自动同步").getAttribute("aria-checked"),"true");
  await click("自动同步");
  assert.equal(saved,undefined);assert.equal(reads+writes,0);
  await click("检查并同步");assert.equal(writes,0);
+ assert.ok(doc.body.textContent.includes("暂无账本"));
  await click("核对原本地账本并迁移");assert.equal(writes,0);
  const label="确认复制原本地账本到此账号并上传";
  assert.equal(button(label).disabled,true);set("[placeholder='输入当前邮箱确认上传']",email);
@@ -183,6 +196,7 @@ if(scenario!=="current"){
  assert.equal(doc.querySelector("[data-mine] dd")?.textContent,"1");
  await click("备份中心");
  assert.ok(button("查看云端备份"));
+ await click("查看云端备份");assert.match(doc.body.textContent,/可恢复/);
  const backup=doc.querySelector("#account-backup button");assert.match(backup.textContent,/核对本机备份 · \d{4}/);backup.click();await wait();await click("确认恢复这份本机备份");
  await click("返回我的");await wait(300);await click("个人与设置");
  await click("退出账号，返回登录页");
@@ -218,7 +232,18 @@ if(scenario!=="current"){
  assert.deepEqual(stages,["正在检查登录状态…","正在连接服务器…"]);
  assert.equal(doc.querySelector(".restore-art"),null);
  console.log("Live restoration stages, overview, missing credentials and offline recovery passed");
- await click("仅本地使用");offline=false;
+ assert.ok(saved);offline=false;trace=false;routeDown=true;
+ await restart();assert.ok(button("登录")&&button("重试恢复登录"));
+ assert.equal(JSON.parse(saved).refresh,refresh);
+ assert.ok(!doc.body.textContent.includes(email));
+ routeDown=false;await click("重试恢复登录");await wait(450);
+ assert.equal(doc.querySelector("header h1")?.textContent,"总览");
+ await click("打开我的栏目");await click("同步中心");
+ assert.equal(button("仅 Wi-Fi 下自动同步").getAttribute("aria-checked"),"true");
+ await click("返回我的");await wait(300);await click("个人与设置");await click("退出账号，返回登录页");
+ assert.equal(saved,undefined);
+ console.log("Rotated session retained through ledger outage, retry and scoped Wi-Fi setting passed");
+ await click("仅本地使用");
  assert.ok(!doc.body.textContent.includes(email));
 }
 for(const label of ["总览","账户","记账","统计","我的"]){

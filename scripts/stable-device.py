@@ -4,7 +4,7 @@ import re, subprocess, sys, time, xml.etree.ElementTree as ET
 def adb(*args):
     return subprocess.check_output(["adb", "shell", *map(str, args)], text=True)
 
-def find(label, tap=True):
+def find(label, tap=True, field_index=0):
     for i in range(19):
         time.sleep(1)
         try:
@@ -20,11 +20,18 @@ def find(label, tap=True):
             print("Dismissed stalled emulator launcher",flush=True)
             continue
         visible = []
+        index=0
         for n in nodes:
             value = n.get("text","")+" "+n.get("content-desc","")
             if value.strip(): visible.append(value.strip()[:36])
-            if label=="EditText" and n.get("class")=="android.widget.EditText": print("Seed field",n.attrib,flush=True)
-            if label in value.lower() or (label=="打开账户栏目" and value.strip()=="账户") or (label=="EditText" and n.get("class")=="android.widget.EditText"):
+            if label=="EditText" and n.get("class")=="android.widget.EditText":
+                index+=1
+                if index!=field_index+1:continue
+            if "显示资金账户余额" in value and label=="87.66":
+                x,y,r,b=map(int,re.findall(r"-?\d+",n.get("bounds")))
+                adb("input","tap",(x+r)//2,(y+b)//2)
+                break
+            if label in value.lower() or (label.startswith("打开") and label.endswith("栏目") and label[2:-2]==value.strip()) or (label=="EditText" and n.get("class")=="android.widget.EditText"):
                 x,y,r,b=map(int,re.findall(r"-?\d+",n.get("bounds")))
                 if x>=r or y>=b: continue
                 if tap: adb("input","tap",(x+r)//2,(y+b)//2)
@@ -38,32 +45,48 @@ def find(label, tap=True):
                 adb("input","tap",(x+r)//2,(y+b)//2)
                 time.sleep(1)
                 adb("input","text","ownlyseed")
-        if i in (2,4) and label in ["加这个账户","新增账户"]:
+        if i in (2,4,7) and label in ["加这个账户","新增账户","记上这一笔","自动转账"]:
             adb("input","swipe",350,1140,350,530,400)
     raise RuntimeError("Missing "+label)
 
-if sys.argv[1]=="seed":
-    find("打开账户栏目")
-    find("新增账户")
-    time.sleep(3)
-    find("EditText")
-    time.sleep(2)
-    adb("input","text","ownlyseed")
-    find("ownlyseed",False)
-    time.sleep(2)
+def field(value,index=0):
+    find("EditText",field_index=index)
+    time.sleep(1.5)
+    adb("input","text",value)
+    time.sleep(1)
     if "mInputShown=true" in adb("dumpsys","input_method"):
         adb("input","keyevent",4)
-        time.sleep(2)
+        time.sleep(1)
+
+find("记住登录",False)
+find("仅本地使用")
+mode=sys.argv[1]
+find("打开账户栏目")
+if mode=="seed":
+    find("新增账户")
+    time.sleep(2)
+    field("ownlyseed")
+    find("ownlyseed",False)
+    field("100",1)
     find("加这个账户")
     time.sleep(3)
     find("ownlyseed",False)
-elif sys.argv[1]=="baseline":
-    find("打开账户栏目")
-    find("ownlyseed",False)
-    print("v1.0.8 reopened synthetic account before upgrade")
+    find("打开记账栏目")
+    find("记一笔")
+    time.sleep(2)
+    field("12.34")
+    find("记上这一笔")
+    time.sleep(3)
 else:
-    find("记住登录",False)
-    find("仅本地使用")
-    find("打开账户栏目")
     find("ownlyseed",False)
-    print("Android 15: real v1.0.8 synthetic account survived stable upgrade")
+    find("87.66",False)
+    find("打开记账栏目")
+find("12.34",False)
+print("Android 15: synthetic account and expense checked",mode,flush=True)
+if mode=="verify":
+    find("打开总览栏目")
+    find("自动")
+    find("自动扣款",False)
+    find("订阅与分期",False)
+    find("自动转账",False)
+    print("Signed Android 15 v1.1.0 to v1.1.1 upgrade: account, transaction, balance and bills passed")

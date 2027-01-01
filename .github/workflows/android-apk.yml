@@ -1,12 +1,12 @@
 name: Ownly official APK
 on:
   push:
-    branches: [stable-110, main]
+    branches: [stable-111, main]
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.ref == 'refs/heads/stable-110'
+    if: github.ref == 'refs/heads/stable-111'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +32,9 @@ jobs:
           bun scripts/package-channels.ts
           bun scripts/sync/account.ts
           bun scripts/sync/auto.ts
+          bun scripts/sync/bills.ts
+          bun scripts/sync/widgets.ts
+          bun scripts/statements.ts
           javac -d "$RUNNER_TEMP" android/app/src/main/java/com/young/ownly/ApkDownload.java scripts/ApkDownloadTest.java
           java -cp "$RUNNER_TEMP" com.young.ownly.ApkDownloadTest
       - name: Test migrations, access control and concurrency
@@ -40,10 +43,10 @@ jobs:
           cp scripts/sync/*.mjs "$RUNNER_TEMP/suite/"
           npm install --ignore-scripts --prefix "$RUNNER_TEMP/suite" jsdom@31.3.0 @electric-sql/pglite@0.6.4 fake-indexeddb@6.2.9
           node "$RUNNER_TEMP/suite/server.mjs"
-      - name: Verify v1.0.8 persistence and build official web entry
+      - name: Verify v1.1.0 persistence and build official web entry
         run: |
-          git show 6e0f830fa4531060822266008cc497a6f5c68688:client/src/localData.ts > scripts/.legacy108.ts
-          bun scripts/upgrade-108.ts
+          git show 8f7b1d4dff7bb94c965b870400fb4fede90722cc:client/src/localData.ts > scripts/.legacy110.ts
+          bun scripts/upgrade-110.ts
           bun scripts/release-notes.tsx
           bun scripts/stable-check.ts
           bun run android:sync
@@ -63,27 +66,30 @@ jobs:
           ./gradlew --no-daemon -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleOfficialRelease
       - name: Verify identity, upgrade and both official entry bundles
         run: |
-          cp android/app/build/outputs/apk/official/release/*.apk Ownly-v1.1.0.apk
+          cp android/app/build/outputs/apk/official/release/*.apk Ownly-v1.1.1.apk
           bash scripts/check-stable.sh
-          unzip -q Ownly-v1.1.0.apk 'assets/public/*' -d "$RUNNER_TEMP/full"
+          unzip -q Ownly-v1.1.1.apk 'assets/public/*' -d "$RUNNER_TEMP/full"
           unzip -q old.apk 'assets/public/*' -d "$RUNNER_TEMP/old"
           export BUNDLE_DIR="$RUNNER_TEMP/full/assets/public"
-          if grep -rqE '云端实验包|本地回退包|下载测试版|rollback-v1.1.7' "$BUNDLE_DIR/assets"; then exit 1; fi
-          for test in current newer failed interrupted later offline; do
+          if grep -rqE '云端实验包|本地回退包|下载测试版|rollback-v1[.]' "$BUNDLE_DIR/assets"; then exit 1; fi
+          for test in current newer failed interrupted later offline manual; do
             node --experimental-vm-modules "$RUNNER_TEMP/suite/official.mjs" "$test"
           done
-          BUNDLE_DIR="$RUNNER_TEMP/old/assets/public" node --experimental-vm-modules "$RUNNER_TEMP/suite/official.mjs" old
+          OFFICIAL=1 node --experimental-vm-modules "$RUNNER_TEMP/suite/bill-ui.mjs" "$BUNDLE_DIR"
+          for test in old old-start; do
+            BUNDLE_DIR="$RUNNER_TEMP/old/assets/public" node --experimental-vm-modules "$RUNNER_TEMP/suite/official.mjs" "$test"
+          done
       - name: Upgrade synthetic ledger in Android 15
         timeout-minutes: 12
         run: bash scripts/stable-install.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: stable-110-verified
-          path: Ownly-v1.1.0.apk
+          name: stable-111-verified
+          path: Ownly-v1.1.1.apk
           if-no-files-found: error
           retention-days: 7
   publish:
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v1.1.0]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v1.1.1]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -106,12 +112,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android-apk.yml/runs?branch=stable-110&head_sha=$GITHUB_SHA&status=success&event=push" --jq '.workflow_runs[0].id')
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android-apk.yml/runs?branch=stable-111&head_sha=$GITHUB_SHA&status=success&event=push" --jq '.workflow_runs[0].id')
           [[ "$run" =~ ^[0-9]+$ ]]
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
-          name: stable-110-verified
+          name: stable-111-verified
           github-token: ${{ github.token }}
           run-id: ${{ steps.prior.outputs.run }}
       - name: Publish the verified stable artifact once
@@ -121,9 +127,17 @@ jobs:
           set -euo pipefail
           bash scripts/check-stable.sh
           test "$(gh api repos/$GITHUB_REPOSITORY/branches/main --jq .commit.sha)" = "$GITHUB_SHA"
-          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.0.8
-          if gh release view v1.1.0 >/dev/null 2>&1; then exit 1; fi
-          test -s releases/v1.1.0.txt
-          gh release create v1.1.0 Ownly-v1.1.0.apk --target "$GITHUB_SHA" --latest --title 'Ownly v1.1.0' --notes-file releases/v1.1.0.txt
-          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.1.0/Ownly-v1.1.0.apk" -o "$RUNNER_TEMP/public.apk"
-          cmp Ownly-v1.1.0.apk "$RUNNER_TEMP/public.apk"
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.1.0
+          if gh release view v1.1.1 >/dev/null 2>&1; then exit 1; fi
+          test -s releases/v1.1.1.txt
+          gh release create v1.1.1 Ownly-v1.1.1.apk --target "$GITHUB_SHA" --latest --title 'Ownly v1.1.1' --notes-file releases/v1.1.1.txt
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.1.1/Ownly-v1.1.1.apk" -o "$RUNNER_TEMP/public.apk"
+          cmp Ownly-v1.1.1.apk "$RUNNER_TEMP/public.apk"
+
+          sha256sum "$RUNNER_TEMP/public.apk"
+          for attempt in 1 2 3 4 5; do
+            curl -fsSL --retry 3 "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" -o feed.json
+            if bun -e 'import {officialUpdate} from "./client/src/officialUpdate";import r from "./feed.json";if(officialUpdate(r,"1.1.0")?.version!=="1.1.1"||officialUpdate(r,"1.1.1"))process.exit(1);console.log("Verified live stable release",r.tag_name)'; then exit 0; fi
+            sleep 12
+          done
+          exit 1

@@ -9,6 +9,8 @@ public class MainActivity extends BridgeActivity {
     }
     @Override
     public void onCreate(android.os.Bundle savedInstanceState) {
+        WidgetPlugin.lock(this);
+        registerPlugin(OwnlyDocuments.class);
         registerPlugin(com.young.ownly.AppUpdaterPlugin.class);
         registerPlugin(com.young.ownly.WidgetPlugin.class);
         if ("1.1.1-test".equals(getVersion())) SessionVault.erase(this);
