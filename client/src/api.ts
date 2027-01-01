@@ -1,3 +1,5 @@
+import {blank,evaluate,type Command,type Bills} from "./bills";
+import {readLocalBills} from "./localData";
 import { dbToSnapshot, mergeEdit, readTables, writeTables, type SnapshotPayload } from "./localData";
 import type { Store, State } from "./book";
 import { registerPlugin } from "@capacitor/core";
@@ -18,11 +20,11 @@ export const widget: WidgetBridge = {
 
 type EditTable = "accounts" | "asset_records" | "installment_details" | "deposits" | "goals" | "allocations" | "salaries" | "subscriptions" | "records";
 type Edit = { table: EditTable; id: string; fields: Record<string, string | number | null> };
-type SnapshotResult = { hasData: boolean; fetchedAt: string | null; source: "local" | null; syncError: null; snapshot: SnapshotPayload };
+type SnapshotResult = { bills:Bills; billError?:string; hasData: boolean; fetchedAt: string | null; source: "local" | null; syncError: null; snapshot: SnapshotPayload };
 type RefreshResult = { started: boolean; message: string };
 export type ApiMap = {
   getSnapshot: { request: Record<string, never>; response: SnapshotResult };
-  upsertFinanceRows: { request: { rows: Edit[] }; response: { ok: true; message: string } };
+  upsertFinanceRows: { request: { rows: Edit[]; command?:Command }; response: { ok: true; message: string } };
   deleteRecord: { request: { id: string }; response: { ok: true; message: string } };
   refreshFromDatabase: { request: Record<string, never>; response: RefreshResult };
 };
@@ -69,6 +71,28 @@ export function createApi(store?:Store):Api {
     else if(!store) await writeTables(tables);
     else throw new Error("账本未就绪");
   }
+  async function plans(state?:State){
+    return (state?state.bills:await readLocalBills())??blank();
+  }
+  async function apply(tables:Awaited<ReturnType<typeof readTables>>,current:State|undefined,prior:Bills,command?:Command,edited=false){
+    if(!prior.rules.length&&!command){
+      if(edited)await save(tables,current);
+      return prior;
+    }
+    if(store!==mountedStore)throw Error("账本已切换");
+    const epoch=globalThis.localStorage?.getItem("ownly-bills-rollback")??"";
+    const {bills,wrote}=await evaluate(tables,prior,command,undefined,epoch);
+    if(bills===prior&&!edited)return prior;
+    if(store!==mountedStore)throw Error("账本已切换");
+    // The cursor, ledger edits, installment marker and receipt share one commit.
+    dbToSnapshot(tables);
+    if(current&&store){
+      if(new TextEncoder().encode(JSON.stringify(tables)).length>1048576)
+        throw Error("账本超出云端容量，自动账单未写入");
+      await store.save(current,edited||wrote?{book:tables,bills,dirty:true}:{bills});
+    }else await writeTables(tables,bills,prior.rev);
+    return bills;
+  }
   const api:Api = {
   importRecords: args => serialize(()=>ledger.importRecords(args)),
   getSnapshot: args => serialize(() => ledger.getSnapshot(args)),
@@ -103,26 +127,41 @@ const ledger: Api = {
   },
   async getSnapshot() {
     const acknowledged = store?[]:await mergeWidgetQueue();
-    const snapshot = dbToSnapshot((await load()).tables);
+    const {current,tables}=await load();
+    let bills=await plans(current),billError="";
+    if(store===mountedStore&&bills.rules.length&&!globalThis.document?.hidden){
+      try{bills=await apply(structuredClone(tables),current,bills)}
+      catch(error){billError=error instanceof Error?error.message:"自动记账未完成，请核对账本"}
+    }
+    const snapshot=dbToSnapshot(bills.rules.length?(await load()).tables:tables);
     if(store===mountedStore)await publishWidgetSnapshot(snapshot, acknowledged);
-    return { hasData: true, fetchedAt: new Date().toISOString(), source: "local", syncError: null, snapshot };
+    return { bills,billError,hasData: true, fetchedAt: new Date().toISOString(), source: "local", syncError: null, snapshot };
   },
-  async upsertFinanceRows({ rows }) {
-    if (!rows.length || rows.length > 160) throw new Error("保存内容数量不对");
+  async upsertFinanceRows({ rows,command }) {
+    if ((!rows.length&&!command) || rows.length > 360) throw new Error("保存内容数量不对");
     const acknowledged = store?[]:await mergeWidgetQueue();
     const {current,tables} = await load();
     for (const edit of rows) {
       const existing = (tables[edit.table] ?? []).find((row) => String(row.id ?? "") === edit.id);
+      if(edit.table==="records"&&existing?.autoPart&&["accountId","type","amount","date"].some(k=>k in edit.fields&&edit.fields[k]!==existing[k]))
+        throw Error("分期流水的金额、日期和账户与期次关联，请先核对分期");
       const updated = mergeEdit(edit.table, edit.id, edit.fields, existing);
       tables[edit.table] = [...(tables[edit.table] ?? []).filter((row) => String(row.id ?? "") !== edit.id), updated];
     }
-    await save(tables,current);
+    if(command||rows.some(x=>x.table==="subscriptions"||x.table==="installment_details"))
+      await apply(tables,current,await plans(current),command,!!rows.length);
+    else await save(tables,current);
     if(store===mountedStore)await publishWidgetSnapshot(dbToSnapshot(tables), acknowledged);
     return { ok: true, message: "已保存在手机" };
   },
   async deleteRecord({ id }) {
     const acknowledged = store?[]:await mergeWidgetQueue();
     const {current,tables} = await load();
+    const part=tables.records?.find(r=>r.id===id)?.autoPart;
+    if(part){
+      const item=tables.installment_details?.find(r=>r.id===part);
+      if(item?.status==="已还")item.status="未还";
+    }
     const before = tables.records?.length ?? 0;
     tables.records = (tables.records ?? []).filter((row) => String(row.id ?? "") !== id);
     await save(tables,current);

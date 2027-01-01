@@ -1,3 +1,4 @@
+import type {Bills} from "./bills";
 import { z } from "zod";
 
 
@@ -490,11 +491,29 @@ export async function readTables(): Promise<DbData> {
   } finally { db.close(); }
 }
 
-export async function writeTables(data: DbData): Promise<void> {
+// Device rules live outside TABLES: never copy them into another ledger.
+export async function readLocalBills():Promise<Bills|undefined>{
+  const db=await openDb();
+  try{
+    return await new Promise((ok,fail)=>{
+      const q=db.transaction(STORE).objectStore(STORE).get("automatic-v1");
+      q.onsuccess=()=>ok(q.result);q.onerror=()=>fail(q.error);
+    });
+  }finally{db.close()}
+}
+export async function writeTables(data: DbData,bills?:Bills,revision?:number): Promise<void> {
   const db = await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite", { durability: "strict" });
+      if(bills){
+        const s=tx.objectStore(STORE);
+        const q=s.get("automatic-v1");
+        q.onsuccess=()=>{
+          if((q.result?.rev??0)!==revision){tx.abort();return}
+          s.put(bills,"automatic-v1");
+        };
+      }
       for (const table of TABLES) tx.objectStore(STORE).put(data[table] ?? [], table);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);

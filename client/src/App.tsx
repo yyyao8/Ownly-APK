@@ -1,8 +1,11 @@
+import { BillsPage,useLink } from "./BillsPage";
+import { due,type Command } from "./bills";
+import { Repeat2 } from "lucide-react";
 import { Center, Feedback, SwipeRow, useHidden, cancel } from "./Actions";
 import { Transfers } from "./Transfers";
 import { cancelManualLogin } from "./Login";
 import { ProfileAccount, SyncCard, SyncPanel, useBook } from "./Sync";
-import { bundledPair, normalTest, refreshPair, type Release } from "./packageChannels";
+import { bundledPair, isBeta, compareBeta, normalTest, refreshPair, type Release } from "./packageChannels";
 import { requestRelease } from "./releaseRequest";
 import { useMonthPlaceholder } from "./monthPlaceholder";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -76,7 +79,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.9";
+const APP_VERSION = "1.1.0.10";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -174,7 +177,8 @@ function useFinanceEdit(onDone: (message: string) => void) {
   const {api} = useBook();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (rows: EditRow[]) => await api.upsertFinanceRows({ rows }),
+    networkMode:"always",
+    mutationFn: async (input: EditRow[]|{rows:EditRow[];command?:Command}) => await api.upsertFinanceRows(Array.isArray(input)?{rows:input}:input),
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ["finance-snapshot"] });
       onDone(res.message);
@@ -1852,12 +1856,12 @@ function MineInfoPage({
       if("body" in release && typeof release.body==="string")setNotes(release.body.trim());
       if (!tag) throw new Error("missing release tag");
       const version = tag.replace(/^v/i, "");
-      const installed = channel === "test" && /^\d+\.\d+\.\d+-test$/.test(buildName)
+      const installed = channel === "test" && isBeta(buildName)
         ? buildName : `${APP_VERSION}${channel === "test" ? "-test" : ""}`;
-      if (target === channel && version === installed) {
+      if (target === channel && (target==="test"?compareBeta(version,installed)<=0:version===installed)) {
         setUpdateMessage("已是最新版本");
       } else {
-        const apk = release.assets?.find((asset) => asset.name?.toLowerCase().endsWith(".apk") && asset.browser_download_url);
+        const apk = release.assets?.find((asset) => target==="test"?asset.name==="Ownly-v"+version+".apk" && asset.state==="uploaded" && Number(asset.size)>0 && asset.browser_download_url==="https://github.com/yyyao8/Ownly-APK/releases/download/"+tag+"/"+asset.name:asset.name?.toLowerCase().endsWith(".apk") && asset.browser_download_url);
         if (!apk?.browser_download_url) throw new Error("release has no APK");
         setLatestRelease({ version, url: apk.browser_download_url });
       }
@@ -2451,32 +2455,8 @@ function VisibilitySettingsPage({
 // （每月 / 每年 / 每周 / 每季 / 每半年） until it lands after today.
 // Returns null when the cycle wording is not one we can project.
 function nextRenewal(startIso: string, cycle: string): string | null {
-  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(startIso);
-  if (!m) return null;
-  const start = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  if (Number.isNaN(start.getTime())) return null;
-  const stepMonths = cycle.includes("半年")
-    ? 6
-    : cycle.includes("季")
-      ? 3
-      : cycle.includes("年")
-        ? 12
-        : cycle.includes("月")
-          ? 1
-          : 0;
-  const stepDays = cycle.includes("周") ? 7 : 0;
-  if (stepMonths === 0 && stepDays === 0) return null;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const d = new Date(start);
-  // Guard against pathological loops; 600 cycles is far beyond any plan.
-  for (let i = 0; i < 600 && d.getTime() <= today.getTime(); i += 1) {
-    if (stepMonths > 0) d.setMonth(d.getMonth() + stepMonths);
-    if (stepDays > 0) d.setDate(d.getDate() + stepDays);
-  }
-  if (d.getTime() <= today.getTime()) return null;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const tomorrow=new Date(Date.parse(todayShanghai())+86400000).toISOString().slice(0,10);
+  return due(startIso,cycle,tomorrow)||null;
 }
 
 function fmtDate(iso: string): string {
@@ -2567,12 +2547,14 @@ function SubscriptionRow({
 
 // Add/edit one subscription, saved into the subscriptions table.
 function SubscriptionEditForm({
-  initial,
+  snapshot,initial,
   onClose,
 }: {
+  snapshot:Snapshot;
   initial: SubscriptionItem | null;
   onClose: () => void;
 }) {
+  const link=useLink(snapshot,"订阅",initial?.id);
   const monthHint = useMonthPlaceholder();
   const [name, setName] = useState(initial?.name ?? "");
   const [amountText, setAmountText] = useState(
@@ -2603,7 +2585,7 @@ function SubscriptionEditForm({
       return;
     }
     const id = initial?.id ?? `SUB-${Date.now().toString(36).toUpperCase()}`;
-    edit.mutate([
+    edit.mutate({command:link.command(id),rows:[
       {
         table: "subscriptions",
         id,
@@ -2618,7 +2600,7 @@ function SubscriptionEditForm({
           note: noteText.trim(),
         },
       },
-    ]);
+    ]});
   };
   const selectClass =
     "mt-1 w-full rounded-lg border border-[var(--border)] bg-white/70 px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]";
@@ -2660,6 +2642,7 @@ function SubscriptionEditForm({
       <div className="mt-3">
         <FormField label="备注" value={noteText} onChange={setNoteText} placeholder="可空" />
       </div>
+      {link.controls}
       <SaveCancel saving={edit.isPending} onSave={save} onCancel={onClose} />
       <EditNote text={formError} />
     </div>
@@ -2725,7 +2708,7 @@ function SubscriptionsSection({ snapshot }: { snapshot: Snapshot }) {
         </ul>
       )}
       {formOpen ? (
-        <SubscriptionEditForm
+        <SubscriptionEditForm snapshot={snapshot}
           key={formItem?.id ?? "new"}
           initial={formItem}
           onClose={() => setFormOpen(false)}
@@ -4100,6 +4083,7 @@ function PlanForm({
   );
   const existingDeposit = plan?.kind === "deposit" ? plan.tranches : [];
   const existingInstallment = plan?.kind === "installment" ? plan.items : [];
+  const link=useLink(snapshot,"分期",existingInstallment[0]?.planId||existingInstallment[0]?.project);
   const firstUnpaid = existingInstallment.find((i) => !i.paid);
   const [name, setName] = useState(plan?.name ?? "");
   const [amountText, setAmountText] = useState(
@@ -4244,7 +4228,7 @@ function PlanForm({
         }
       }
     }
-    edit.mutate(rows);
+    edit.mutate({rows,command:kind==="installment"?link.command(String(rows[0]?.fields.planId)) : undefined});
   };
   useEffect(() => {
     onBusyChange?.(edit.isPending);
@@ -4337,6 +4321,7 @@ function PlanForm({
           </p>
         </div>
       ) : null}
+      {kind==="installment"&&link.controls}
       <SaveCancel
         saving={edit.isPending}
         onSave={save}
@@ -7931,7 +7916,7 @@ export function App() {
   const [subPage, setSubPage] = useState<
     | "installments"
     | "salary"
-    | "data" | "backup" | "transfers"
+    | "data" | "backup" | "transfers" | "bills"
     | "widget"
     | "visibility"
     | "accounts"
@@ -7951,7 +7936,7 @@ export function App() {
     page:
       | "installments"
       | "salary"
-      | "data" | "backup" | "transfers"
+      | "data" | "backup" | "transfers" | "bills"
       | "widget"
       | "visibility"
       | "accounts"
@@ -8053,15 +8038,21 @@ export function App() {
   const snapshotQuery = useQuery({
     queryKey: ["finance-snapshot"],
     queryFn: () => api.getSnapshot({}),
-    ...(opened ? { networkMode: "always" as const } : {}),
+    networkMode:"always",
   });
 
   useEffect(() => {
     let handle: PluginListenerHandle | null = null;
+    const refreshDay=()=>void queryClient.invalidateQueries({queryKey:["finance-snapshot"]});
+    let day=todayShanghai();
+    const timer=window.setInterval(()=>{if(!document.hidden&&day!==todayShanghai()){day=todayShanghai();refreshDay()}},30000);
+    const resume=()=>{if(!document.hidden)refreshDay()};
+    document.addEventListener("visibilitychange",resume);
+    refreshDay();
     void CapacitorApp.addListener("appStateChange", ({ isActive }) => {
-      if (isActive) void queryClient.invalidateQueries({ queryKey: ["finance-snapshot"] });
+      if (isActive) refreshDay();
     }).then((listener) => { handle = listener; });
-    return () => { void handle?.remove(); };
+    return () => {window.clearInterval(timer);document.removeEventListener("visibilitychange",resume);void handle?.remove(); };
   }, [queryClient]);
 
   // The page reads the database live on open; this button just re-reads
@@ -8318,11 +8309,11 @@ export function App() {
                             onClick: () => openSubPage("installments"),
                           },
                           {
-                            label: "我的",
-                            Icon: CircleUserRound,
-                            color: "#3e7cb1",
-                            ariaLabel: "快捷我的，打开我的栏目",
-                            onClick: () => selectTab("mine"),
+                            label: "自动",
+                            Icon: Repeat2,
+                            color: "#1d5c4d",
+                            ariaLabel: "快捷自动，打开自动账单",
+                            onClick: () => openSubPage("bills"),
                           },
                         ] as const
                       ).map(({ label, Icon, color, ariaLabel, onClick }) => (
@@ -8583,6 +8574,8 @@ export function App() {
                       ariaLabel="隐藏显示，管理各卡片金额默认状态"
                       onClick={() => openSubPage("visibility")}
                     />
+                    <MineEntryRow Icon={Repeat2} title="自动账单" description="周期扣款、订阅分期与自动转账"
+                      iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]" ariaLabel="自动账单" onClick={()=>openSubPage("bills")}/>
                     <MineEntryRow Icon={ArrowRightLeft} title="导入导出" description="交易账单、Excel 与 CSV 流水"
                       iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]" ariaLabel="导入导出" onClick={()=>openSubPage("transfers")}/>
                     <MineEntryRow
@@ -8642,6 +8635,9 @@ export function App() {
                 onBack={closeSubPage}
               />
             ) : null}
+            {subPage==="bills"&&data&&<SubPage title="自动账单" Icon={Repeat2} iconClassName="text-[var(--accent)]" closing={subClosing} onBack={closeSubPage} backLabel={tab==="mine"?"返回我的":"返回总览"}>
+              <BillsPage snapshot={snapshot} bills={data.bills} error={data.billError}/>
+            </SubPage>}
             {subPage==="transfers"&&<SubPage title="导入导出" Icon={ArrowRightLeft} iconClassName="text-[var(--accent)]" closing={subClosing} onBack={closeSubPage} backLabel="返回我的">
               <Transfers snapshot={snapshot} expense={EXPENSE_CATEGORIES.map(x=>x.name)} income={INCOME_CATEGORIES.map(x=>x.name)}/>
             </SubPage>}

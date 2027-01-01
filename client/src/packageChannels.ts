@@ -6,10 +6,24 @@ export type Release = {
   assets?: { name?: string; browser_download_url?: string; state?: string; size?: number }[];
 };
 const base = "https://github.com/yyyao8/Ownly-APK/releases/download/";
-const marker = /^rollback-v(\d+\.\d+\.\d+)-prev(\d+\.\d+\.\d+)-r([1-9]\d*)-c([1-9]\d*)$/;
+const marker = /^rollback-v(\d+\.\d+\.\d+(?:\.\d+)?)-prev(\d+\.\d+\.\d+(?:\.\d+)?)-r([1-9]\d*)-c([1-9]\d*)$/;
 
-export function normalTest(releases: Release[]) {
-  return releases.find(r => r?.prerelease && !r.draft && /^v\d+\.\d+\.\d+-test$/.test(r.tag_name ?? ""));
+const beta=/^v?(\d+\.\d+\.\d+(?:\.\d+)?)-test$/;
+export function isBeta(s:string){
+  return beta.test(s)&&s.replace(/^v/,"").slice(0,-5).split(".").every(n=>Number.isSafeInteger(Number(n)));
+}
+// Four-part test releases follow all legacy releases, even 1.1.9.
+export function compareBeta(a:string,b:string){
+  if(!isBeta(a)||!isBeta(b))throw Error("无效测试版本");
+  const parts=(v:string)=>v.replace(/^v/,"").slice(0,-5).split(".").map(Number);
+  const x=parts(a),y=parts(b);
+  if(x.length!==y.length)return x.length-y.length;
+  for(let i=0;i<x.length;i++)if(x[i]!==y[i])return x[i]!-y[i]!;
+  return 0;
+}
+export function normalTest(releases:Release[]){
+  return releases.filter(r=>r?.prerelease&&!r.draft&&r.tag_name?.startsWith("v")&&isBeta(r.tag_name))
+    .sort((a,b)=>compareBeta(b.tag_name!,a.tag_name!))[0];
 }
 
 function pair(tag: string) {
@@ -38,7 +52,7 @@ export function refreshPair(releases: Release[], current = bundledPair) {
   if (candidate.code === current.code && candidate.revision < current.revision) return;
   // Only ordinary test releases can identify the preceding stable base.
   const ordinary = releases.filter(r => normalTest([r])).map(r => r.tag_name!.slice(1, -5))
-    .sort((a,b) => b.localeCompare(a, "en", { numeric: true }));
+    .sort((a,b) => compareBeta(b+"-test",a+"-test"));
   const index = ordinary.indexOf(candidate.normal);
   if (index !== 0 || ordinary[index + 1] !== candidate.previous) return;
   if (!Array.isArray(release.assets)) return;
