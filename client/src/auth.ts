@@ -10,6 +10,7 @@ export class SyncError extends Error {}
 export class Conflict extends SyncError {}
 export class Unavailable extends SyncError {}
 class Expired extends SyncError {}
+class InvalidRefresh extends Expired {}
 
 async function send(path: string, method: "POST", token?: string, body?: object, cancel?:AbortSignal) {
   const timeout=AbortSignal.timeout(15000);
@@ -27,12 +28,12 @@ async function send(path: string, method: "POST", token?: string, body?: object,
     if (path === "/auth/v1/verify") throw new SyncError("验证码无效或已过期，请检查邮件或重新发送。");
     if (path === "/auth/v1/signup" || path === "/auth/v1/resend")
       throw new SyncError("暂时无法发送，请检查测试资格、邮箱和密码要求，稍后再试。");
-    if(path.endsWith("grant_type=refresh_token") && [400,401,403].includes(response.status)) throw new Expired("请重新登录。");
+    if(path.endsWith("grant_type=refresh_token") && [400,401,403].includes(response.status)) throw new InvalidRefresh("请重新登录。");
+    if (response.status >= 500) throw new Unavailable("服务暂不可用，请稍后重试。");
     if (!token) throw new SyncError("登录失败，请检查邮箱、密码及邮箱确认状态。");
     if (response.status === 401) throw new Expired("登录已过期，请重新登录。");
     if (response.status === 403) throw new SyncError("账本权限或归属已变化，请退出并核对。");
     if (response.status === 404) throw new SyncError("同步服务尚未部署。");
-    if (response.status >= 500) throw new Unavailable("服务暂不可用，请核对网关配置和数据库权限。");
     throw new SyncError("同步请求未通过校验。");
   }
   return response;
@@ -69,21 +70,24 @@ async function openSession(initial:Grant,remember:boolean,expected?:string,repor
     await vault.save({value:JSON.stringify({owner,refresh:next.refresh_token})});
   }
   try{
-    if(expected && expected!==owner)throw new SyncError("请重新登录。");
+    if(expected && expected!==owner)throw new InvalidRefresh("请重新登录。");
     cancel?.throwIfAborted();
-    if(!cancel)await persist(initial);
+    if(expected)await persist(initial);
     report?.("ledger");
     const route=await (await send(gateway,"POST",current.access_token,{action:"route"},cancel)).json();
     if(route?.owner!==owner || !uuid.test(route.ledger) || !["A","B"].includes(route.site))
       throw new SyncError("账本归属异常。");
-    if(cancel){
-      cancel.throwIfAborted();
-      await persist(initial);
-      cancel.throwIfAborted();
+    if(!expected){
+      cancel?.throwIfAborted();
+      if(remember)await persist(initial);else await forget();
+      cancel?.throwIfAborted();
     }
     let rotating:Promise<void>|undefined;
     async function rotate(){
-      const next=await grant({refresh_token:current.refresh_token},"refresh_token");
+      const next=await grant({refresh_token:current.refresh_token},"refresh_token").catch(async error=>{
+        if(!closed&&remember&&error instanceof InvalidRefresh)await forget();
+        throw error;
+      });
       if(closed || next.user.id!==owner)throw new SyncError("请重新登录。");
       await persist(next);
       current=next;
@@ -117,18 +121,23 @@ async function openSession(initial:Grant,remember:boolean,expected?:string,repor
       },
     };
   }catch(error){
-    void logout(initial.access_token).catch(()=>{});
-    if(remember)await forget();
+    // A successful refresh rotates the secret before the ledger request.
+    // Do not revoke the new session on a temporary routing failure.
+    if(!expected||error instanceof InvalidRefresh)void logout(initial.access_token).catch(()=>{});
+    if(!expected&&remember&&cancel?.aborted)await forget();
     throw error;
   }
 }
 
 export async function login(email:string,password:string,remember=false,
   report?:(step:RestoreStep)=>void,cancel?:AbortSignal){
-  await forget();
+  // Check for an older identity, but replace it only after a successful grant.
+  const prior=await vault.load();
   cancel?.throwIfAborted();
   report?.("server");
-  return openSession(await grant({email,password},"password",cancel),remember,undefined,report,cancel);
+  const initial=await grant({email,password},"password",cancel);
+  if(prior.value&&JSON.parse(prior.value)?.owner!==initial.user.id)await forget();
+  return openSession(initial,remember,undefined,report,cancel);
 }
 export type RestoreStep="checking"|"server"|"ledger";
 export async function restore(report:(step:RestoreStep)=>void=()=>{}){
@@ -141,7 +150,7 @@ export async function restore(report:(step:RestoreStep)=>void=()=>{}){
     const data=await grant({refresh_token:saved.refresh},"refresh_token");
     return await openSession(data,true,saved.owner,report);
   }catch(error){
-    if(error instanceof Expired)await forget();
+    if(error instanceof InvalidRefresh)await forget();
     throw error;
   }
 }

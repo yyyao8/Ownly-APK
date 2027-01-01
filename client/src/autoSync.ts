@@ -1,17 +1,21 @@
-import {serialize} from "./api";
-import {Conflict,Unavailable} from "./auth";
+import {serialize,widget} from "./api";
+const verifiedWifi=async()=> (await widget.network()).wifi===true;
+import {Conflict,Unavailable,SyncError} from "./auth";
 import {remote,push,type State,type Session,type Store,type Remote} from "./book";
 
-type Status="读取中"|"未同步"|"已同步"|"同步中"|"检查中"|"网络失败"|"冲突"|"待核对"|"同步失败";
-type View={enabled:boolean;status:Status;last?:string;known?:boolean};
+type Status="等待 Wi-Fi"|"读取中"|"未同步"|"已同步"|"同步中"|"检查中"|"网络失败"|"冲突"|"待核对"|"同步失败";
+type View={wifiOnly:boolean;reason?:string;enabled:boolean;status:Status;last?:string;known?:boolean};
 function last(s:State){
   return {known:!!s.base,last:s.lastSync?.base===s.base?s.lastSync.at:undefined};
 }
-export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem"|"setItem">,delay=1400){
+export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem"|"setItem">,delay=1400,wifiConnected=verifiedWifi){
   const key="ownly-auto-v1:"+session.owner+":"+session.ledger;
   let enabled=false;
   try{enabled=prefs.getItem(key)==="yes"}catch{}
-  let view:View={enabled,status:"读取中"};
+  const wifiKey=key+":wifi";
+  let wifiOnly=true;
+  try{wifiOnly=prefs.getItem(wifiKey)==="yes"}catch{}
+  let view:View={enabled,wifiOnly,status:"读取中"};
   const listeners=new Set<()=>void>();
   function update(fields:Partial<View>){
     view={...view,...fields};
@@ -21,6 +25,25 @@ export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem
   let timer:ReturnType<typeof setTimeout>|undefined;
   let task:AbortController|undefined;
   let latest:State|undefined;
+  let monitor:ReturnType<typeof setInterval>|undefined;
+  let automatic=false, available:boolean|undefined;
+  async function probe(){
+    try{return await wifiConnected()===true}catch{return false}
+  }
+  function watch(){
+    clearInterval(monitor);available=undefined;
+    if(!live||!view.enabled||!view.wifiOnly)return;
+    const id=monitor=setInterval(async()=>{
+      if(!ready()||blocked||!latest||!eligible(latest))return;
+      const online=await probe();
+      if(!ready()||id!==monitor||blocked||!latest||!eligible(latest))return;
+      if(!online&&(!task||automatic)){
+        if(task)stop();
+        update({status:"等待 Wi-Fi"});
+      }else if(online&&!task&&(available===false||view.status==="等待 Wi-Fi"))schedule();
+      available=online;
+    },3500);
+  }
   function stop(){
     clearTimeout(timer);task?.abort();task=undefined;
   }
@@ -51,15 +74,22 @@ export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem
   }
   function failure(e:unknown){
     if(e instanceof Conflict)blocked=true;
-    update({status:blocked?"冲突":e instanceof Unavailable||e instanceof TypeError||(e instanceof Error&&e.name==="TimeoutError")?"网络失败":"同步失败"});
+    update({reason:e instanceof SyncError?e.message:e instanceof TypeError?"连接失败，请检查网络。":e instanceof Error&&e.name==="TimeoutError"?"连接超时，请重试。":"操作未确认，请重新核对账本。",status:blocked?"冲突":e instanceof Unavailable||e instanceof TypeError||(e instanceof Error&&e.name==="TimeoutError")?"网络失败":"同步失败"});
   }
   async function check(explicit=true){
     if(!ready()||task||(!explicit&&(!view.enabled||blocked)))return;
     clearTimeout(timer);
+    automatic=!explicit;
     const token=task=new AbortController();
     const guard=()=>token.signal.throwIfAborted();
     const scoped:Session={...session,request:async body=>{
       guard();
+      if(!explicit&&view.wifiOnly){
+        const ok=await probe();
+        guard();
+        available=ok;
+        if(!ok){update({status:"等待 Wi-Fi"});token.abort();guard()}
+      }
       const data=await session.request(body,token.signal);
       guard();return data;
     }};
@@ -94,9 +124,15 @@ export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem
     store,check,inspect,failure,
     snapshot:()=>view,
     subscribe:(fn:()=>void)=>{listeners.add(fn);return ()=>{listeners.delete(fn)}},
+    wifi(value:boolean){
+      prefs.setItem(wifiKey,value?"yes":"no");
+      stop();update({wifiOnly:value});watch();
+      if(latest&&!blocked)accept(latest);
+      schedule();
+    },
     enable(value:boolean){
       prefs.setItem(key,value?"yes":"no");
-      stop();update({enabled:value});
+      stop();update({enabled:value});watch();
       if(latest&&!blocked)accept(latest);
       schedule();
     },
@@ -111,12 +147,12 @@ export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem
       else if(latest&&view.status==="同步中")accept(latest);
     },
     close(){
-      live=false;stop();
+      live=false;stop();watch();
       globalThis.window?.removeEventListener("online",schedule);
       globalThis.document?.removeEventListener("visibilitychange",foreground);
     },
     start(){
-      live=true;
+      live=true;watch();
       globalThis.window?.addEventListener("online",schedule);
       globalThis.document?.addEventListener("visibilitychange",foreground);
       return raw.read().then(s=>{if(live){accept(s);schedule()}},()=>update({status:"同步失败"}));

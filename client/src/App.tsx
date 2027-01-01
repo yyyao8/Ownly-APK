@@ -76,7 +76,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.8";
+const APP_VERSION = "1.1.9";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -1656,7 +1656,6 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
   const [images, setImages] = useState<string[] | null>(null);
   useEffect(() => {
     let live = true;
-    if(account)return;
     widget.preview({ transparent }).then(({ images }) => { if (live) setImages(images); })
       .catch(() => { if (live) setImages([]); });
     return () => { live = false; };
@@ -1665,8 +1664,7 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
     <SubPage title="小组件预览" Icon={LayoutGrid} iconClassName="text-[#3e7cb1]"
       closing={closing} onBack={onBack} backLabel="返回我的">
       <section className="rounded-3xl bg-[#edf7fa] px-4 py-5 text-[#193447]">
-        {account?<p className="text-sm">桌面小组件只读取和记录到原本地账本，不会同步当前账号。为保护隐私，请在「仅本地使用」模式查看实时预览。</p>:<>
-        <p className="text-sm">点击桌面卡片选择余额账户，点眼睛隐藏金额，点加号直接记账。本月收支统计全部账户。</p>
+        <p className="text-sm">点击卡片选择账户，点眼睛隐藏金额。{account?"显示当前账号的本机账本，点加号打开应用记账。":"点加号直接在本地记账。"}</p>
         <div className="mt-4 flex justify-center gap-2">
           {["纯白背景","透明玻璃"].map((name,i) => (
             <button key={name} aria-pressed={transparent === !!i} onClick={() => setTransparent(!!i)}
@@ -1680,7 +1678,7 @@ function WidgetPreviewPage({ fetchedAt, closing, onBack }: {
                 src={src} alt="桌面组件实时预览" />
               <figcaption className="mt-2 text-sm">{["小尺寸 2×2","中尺寸 4×2","大尺寸 4×4"][i]}</figcaption>
             </figure>
-          ))}</>}
+          ))}
       </section>
     </SubPage>
   );
@@ -2108,6 +2106,7 @@ function DataManagePage({
   closing: boolean;
   onBack: () => void;
 }) {
+  const {account}=useBook();
   return (
     <SubPage
       title={backup?"备份中心":"同步中心"}
@@ -2118,7 +2117,7 @@ function DataManagePage({
       backLabel="返回我的"
     >
       <div className="space-y-4">
-        {!backup?<DataManageSection
+        {account?<SyncPanel backup={backup}/>:!backup?<DataManageSection
           Icon={Database}
           iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]"
           title="数据同步"

@@ -33,6 +33,7 @@ jobs:
           bun scripts/statements.ts
           bun scripts/sync/account.ts
           bun scripts/sync/auto.ts
+          bun scripts/sync/widgets.ts
           javac -d "$RUNNER_TEMP" android/app/src/main/java/com/young/ownly/ApkDownload.java scripts/ApkDownloadTest.java
           java -cp "$RUNNER_TEMP" com.young.ownly.ApkDownloadTest
       - name: Test migrations, access control and concurrency
@@ -43,7 +44,7 @@ jobs:
           node "$RUNNER_TEMP/suite/server.mjs"
       - name: Build ordinary beta and previous local version
         run: |
-          test "$(git rev-parse 'v1.1.7-test^{commit}')" = a1dd9c465f432f3bf9b83f160b17bd908afa9227
+          test "$(git rev-parse 'v1.1.8-test^{commit}')" = 9b190f643b7f53a2cfac7e2e8ce2ce1333a6f62c
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           bun run android:sync
           bash scripts/sync/rollback.sh
@@ -58,38 +59,40 @@ jobs:
           printf %s "$KEYSTORE" | base64 -d > android/app/ownly-release.p12
           unset KEYSTORE
           (cd android && ./gradlew -POWNLY_KEYSTORE_FILE=ownly-release.p12 assembleBetaRelease)
-          cp android/app/build/outputs/apk/beta/release/*.apk Ownly-v1.1.8-test.apk
+          cp android/app/build/outputs/apk/beta/release/*.apk Ownly-v1.1.9-test.apk
           rm -rf android/app/src/main/assets/public
           cp -R client/dist android/app/src/main/assets/public
-          git show v1.1.7-test:android/app/src/main/java/com/young/ownly/MainActivity.java > android/app/src/main/java/com/young/ownly/MainActivity.java
-          git show v1.1.7-test:android/app/src/main/java/com/young/ownly/Card.java > android/app/src/main/java/com/young/ownly/Card.java
-          git show v1.1.7-test:android/app/src/main/java/com/young/ownly/WidgetConfigActivity.java > android/app/src/main/java/com/young/ownly/WidgetConfigActivity.java
-          (cd android && ./gradlew -POWNLY_KEYSTORE_FILE=ownly-release.p12 -PownlyLocalFallback=1.1.7 assembleBetaRelease)
-          cp android/app/build/outputs/apk/beta/release/*.apk Ownly-local-v1.1.7-test.apk
+          for file in MainActivity Card WidgetConfigActivity WidgetPlugin RecordPopupActivity; do
+            path="android/app/src/main/java/com/young/ownly/$file.java"
+            git show "v1.1.8-test:$path" > "$path"
+          done
+          git show v1.1.8-test:android/app/src/main/AndroidManifest.xml > android/app/src/main/AndroidManifest.xml
+          (cd android && ./gradlew -POWNLY_KEYSTORE_FILE=ownly-release.p12 -PownlyLocalFallback=1.1.8 assembleBetaRelease)
+          cp android/app/build/outputs/apk/beta/release/*.apk Ownly-local-v1.1.8-test.apk
           bash scripts/verify-switch.sh
       - name: Test both signed entry bundles
         run: |
-          unzip -q Ownly-v1.1.8-test.apk 'assets/public/*' -d "$RUNNER_TEMP/full"
-          unzip -q Ownly-local-v1.1.7-test.apk 'assets/public/*' -d "$RUNNER_TEMP/local"
+          unzip -q Ownly-v1.1.9-test.apk 'assets/public/*' -d "$RUNNER_TEMP/full"
+          unzip -q Ownly-local-v1.1.8-test.apk 'assets/public/*' -d "$RUNNER_TEMP/local"
           BUNDLE_DIR="$RUNNER_TEMP/full/assets/public" node --experimental-vm-modules "$RUNNER_TEMP/suite/ui.mjs"
           ROLLBACK=1 BUNDLE_DIR="$RUNNER_TEMP/local/assets/public" node --experimental-vm-modules "$RUNNER_TEMP/suite/ui.mjs"
       - name: Verify repeated installs on Android 15
         timeout-minutes: 12
         run: |
           base="https://github.com/yyyao8/Ownly-APK/releases/download"
-          curl -fLsS --retry 3 "$base/v1.1.7-test/Ownly-v1.1.7-test.apk" -o normal.apk
+          curl -fLsS --retry 3 "$base/v1.1.8-test/Ownly-v1.1.8-test.apk" -o normal.apk
           curl -fLsS --retry 3 "$base/lab-v1.1.2-prev1.1.0-r1-c15/Ownly-cloud-v1.1.2-cloud.1-test.apk" -o prior.apk
-          echo 'a14f5a436a47b8e71ecb83949d0ac4b17f3782ece49a2bad3ba207bffee6d996  normal.apk' | sha256sum -c -
+          echo '31764a9a4403d516610079449588331e330cbebb15838e9b0d894e9a5c5d2ac2  normal.apk' | sha256sum -c -
           echo '378ce814169a102e1e7f40381d5ad18458f4b1cfa37449752e84a880c2507bd5  prior.apk' | sha256sum -c -
           bash scripts/check-switch-install.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: verified-beta-23
+          name: verified-beta-24
           path: Ownly-*.apk
           if-no-files-found: error
           retention-days: 7
   publish:
-    if: github.ref == 'refs/heads/test' && contains(github.event.head_commit.message, '[beta 1.1.8]')
+    if: github.ref == 'refs/heads/test' && contains(github.event.head_commit.message, '[beta 1.1.9]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -117,7 +120,7 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
-          name: verified-beta-23
+          name: verified-beta-24
           github-token: ${{ github.token }}
           run-id: ${{ steps.prior.outputs.run }}
       - name: Verify and publish only the two new prereleases
@@ -127,25 +130,25 @@ jobs:
           set -euo pipefail
           bash scripts/verify-switch.sh
           test "$(gh api repos/$GITHUB_REPOSITORY/branches/test --jq .commit.sha)" = "$GITHUB_SHA"
-          backup=rollback-v1.1.8-prev1.1.7-r1-c23
-          for tag in "$backup" v1.1.8-test; do
+          backup=rollback-v1.1.9-prev1.1.8-r1-c24
+          for tag in "$backup" v1.1.9-test; do
             if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
           done
-          gh release create "$backup" Ownly-local-v1.1.7-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly 本地回退 v1.1.7-test · code 23' --notes '上一版普通测试版，含登录、注册和可选的前台自动同步。兼容版本码 23，保留原本地账本和账号副本。'
-          gh release create v1.1.8-test Ownly-v1.1.8-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly v1.1.8-test' --notes-file releases/v1.1.8-test.txt
+          gh release create "$backup" Ownly-local-v1.1.8-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly 本地回退 v1.1.8-test · code 24' --notes '上一版普通测试版，含登录、注册和可选的前台自动同步。兼容版本码 24，保留原本地账本和账号副本。'
+          gh release create v1.1.9-test Ownly-v1.1.9-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly v1.1.9-test' --notes-file releases/v1.1.9-test.txt
       - name: Public downloads and previous normal selector
         run: |
           set -euo pipefail
           base="https://github.com/$GITHUB_REPOSITORY/releases/download"
-          curl -fsSL --retry 4 --retry-all-errors "$base/v1.1.8-test/Ownly-v1.1.8-test.apk" -o "$RUNNER_TEMP/new.apk"
-          curl -fsSL --retry 4 --retry-all-errors "$base/rollback-v1.1.8-prev1.1.7-r1-c23/Ownly-local-v1.1.7-test.apk" -o "$RUNNER_TEMP/old.apk"
-          cmp "$RUNNER_TEMP/new.apk" Ownly-v1.1.8-test.apk
-          cmp "$RUNNER_TEMP/old.apk" Ownly-local-v1.1.7-test.apk
+          curl -fsSL --retry 4 --retry-all-errors "$base/v1.1.9-test/Ownly-v1.1.9-test.apk" -o "$RUNNER_TEMP/new.apk"
+          curl -fsSL --retry 4 --retry-all-errors "$base/rollback-v1.1.9-prev1.1.8-r1-c24/Ownly-local-v1.1.8-test.apk" -o "$RUNNER_TEMP/old.apk"
+          cmp "$RUNNER_TEMP/new.apk" Ownly-v1.1.9-test.apk
+          cmp "$RUNNER_TEMP/old.apk" Ownly-local-v1.1.8-test.apk
           mkdir -p previous
-          for f in packageChannels switchBuild; do git show "v1.1.7-test:client/src/$f.ts" > previous/$f.ts; done
+          for f in packageChannels switchBuild; do git show "v1.1.8-test:client/src/$f.ts" > previous/$f.ts; done
           for attempt in 1 2 3 4; do
             curl -fsSL "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100&page=1" > feed.json
-            if bun -e 'import {normalTest} from "./previous/packageChannels";import {refreshPair} from "./client/src/packageChannels";import list from "./feed.json";const next=normalTest(list),pair=refreshPair(list);console.log(next?.tag_name,pair?.tag);if(next?.tag_name!=="v1.1.8-test"||pair?.code!==23)process.exit(1)'; then exit 0; fi
+            if bun -e 'import {normalTest} from "./previous/packageChannels";import {refreshPair} from "./client/src/packageChannels";import list from "./feed.json";const next=normalTest(list),pair=refreshPair(list);console.log(next?.tag_name,pair?.tag);if(next?.tag_name!=="v1.1.9-test"||pair?.code!==24)process.exit(1)'; then exit 0; fi
             sleep 15
           done
           exit 1

@@ -22,8 +22,8 @@ android {
             dimension "channel"
         }
         beta {
-            versionCode 23
-            versionName (project.findProperty('ownlyLocalFallback') ?: '1.1.8')
+            versionCode 24
+            versionName (project.findProperty('ownlyLocalFallback') ?: '1.1.9')
             dimension "channel"
             applicationIdSuffix ".test"
             versionNameSuffix "-test"

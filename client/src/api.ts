@@ -3,12 +3,14 @@ import type { Store, State } from "./book";
 import { registerPlugin } from "@capacitor/core";
 
 type WidgetBridge = {
-  publish(args: { summary: Record<string, unknown>; acknowledged: string[] }): Promise<void>;
+  network(): Promise<{wifi:boolean}>;
+  publish(args: { scope?:string; summary: Record<string, unknown>; acknowledged: string[] }): Promise<void>;
   pending(): Promise<{ rows: Array<Record<string, unknown>> }>;
   preview(args: {transparent: boolean}): Promise<{ images: string[] }>;
 };
 const nativeWidget = registerPlugin<WidgetBridge>("OwnlyWidget");
 export const widget: WidgetBridge = {
+  network: () => nativeWidget.network(),
   publish: args => nativeWidget.publish(args),
   pending: () => nativeWidget.pending(),
   preview: args => nativeWidget.preview(args),
@@ -43,6 +45,19 @@ export function serialize<T>(work: () => Promise<T>): Promise<T> {
   const result = tail.then(run, run);
   tail = result;
   return result;
+}
+// Only the mounted book can publish. A login preflight or a retired query cannot.
+let mountedStore:Store|undefined|null;
+let scope="local";
+export function selectWidget(store:Store|undefined|null,ledger="local"){
+  mountedStore=store;
+  scope=store===null?"locked":ledger;
+  if(!isAndroid())return;
+  if(store===null){
+    void serialize(()=>widget.publish({scope:"locked",acknowledged:[],summary:{}})).catch(()=>{});
+  }else if(store){
+    void createApi(store).getSnapshot({}).catch(()=>{});
+  }
 }
 export function createApi(store?:Store):Api {
   const load=async()=>{
@@ -84,12 +99,12 @@ const ledger: Api = {
     if(store&&new TextEncoder().encode(JSON.stringify(tables)).length>1048576)
       throw new Error("导入后将超过云端账本大小限制，请减少记录");
     await save(tables,current);
-    if(!store)await publishWidgetSnapshot(checked,acknowledged);
+    if(store===mountedStore)await publishWidgetSnapshot(checked,acknowledged);
   },
   async getSnapshot() {
     const acknowledged = store?[]:await mergeWidgetQueue();
     const snapshot = dbToSnapshot((await load()).tables);
-    if (!store) await publishWidgetSnapshot(snapshot, acknowledged);
+    if(store===mountedStore)await publishWidgetSnapshot(snapshot, acknowledged);
     return { hasData: true, fetchedAt: new Date().toISOString(), source: "local", syncError: null, snapshot };
   },
   async upsertFinanceRows({ rows }) {
@@ -102,7 +117,7 @@ const ledger: Api = {
       tables[edit.table] = [...(tables[edit.table] ?? []).filter((row) => String(row.id ?? "") !== edit.id), updated];
     }
     await save(tables,current);
-    if (!store) await publishWidgetSnapshot(dbToSnapshot(tables), acknowledged);
+    if(store===mountedStore)await publishWidgetSnapshot(dbToSnapshot(tables), acknowledged);
     return { ok: true, message: "已保存在手机" };
   },
   async deleteRecord({ id }) {
@@ -111,7 +126,7 @@ const ledger: Api = {
     const before = tables.records?.length ?? 0;
     tables.records = (tables.records ?? []).filter((row) => String(row.id ?? "") !== id);
     await save(tables,current);
-    if (!store) await publishWidgetSnapshot(dbToSnapshot(tables), acknowledged);
+    if(store===mountedStore)await publishWidgetSnapshot(dbToSnapshot(tables), acknowledged);
     return { ok: true, message: before === tables.records.length ? "这条记录已经不在了" : "已删除这条记录" };
   },
   async refreshFromDatabase() {
@@ -162,21 +177,30 @@ async function publishWidgetSnapshot(snapshot: SnapshotPayload, acknowledged: st
   if (!isAndroid()) return;
   const now = new Date(Date.now() + 8 * 3600000);
   const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-  const records = (snapshot.records ?? []).filter((r) => r.date.startsWith(month));
+  const monthRows = (snapshot.records ?? []).filter((r) => r.date.startsWith(month));
+  function totals(records:typeof monthRows){
   const income = records.filter((r) => r.type === "收入").reduce((sum, r) => sum + r.amount, 0);
   const expenses = records.filter((r) => r.type === "支出").reduce((sum, r) => sum + r.amount, 0);
   const categories = new Map<string, number>();
   for (const r of records) if (r.type === "支出") categories.set(r.category, (categories.get(r.category) ?? 0) + r.amount);
   const categoryRows = [...categories.entries()].sort((a, b) => b[1] - a[1]).map(([name, amount]) => ({ name, amount, percent: expenses ? Math.round(amount * 100 / expenses) : 0 }));
+  return {income,expense:expenses,categories:categoryRows};
+  }
+  const groups=new Map<string,typeof monthRows>();
+  for(const row of monthRows){
+    if(!row.accountId)continue;
+    if(!groups.has(row.accountId))groups.set(row.accountId,[]);
+    groups.get(row.accountId)!.push(row);
+  }
   const choices = (type: string, defaults: string[]) => [...new Set([
     ...defaults, ...(snapshot.records ?? []).filter(r => r.type === type).map(r => r.category).filter(Boolean)
   ])];
-  await widget.publish({ acknowledged, summary: {
+  await widget.publish({ scope, acknowledged, summary: {
     month,
     expenseChoices: choices("支出", ["餐饮","交通","购物","娱乐","日用","医疗","其他"]),
     incomeChoices: choices("收入", ["工资","奖金","其他"]),
     balance: (snapshot.accounts ?? []).filter((a) => !a.archived).reduce((sum, a) => sum + (a.balance ?? a.openingBalance ?? 0), 0),
-    accounts: (snapshot.accounts ?? []).filter((a) => !a.archived).map((a) => ({ id: a.id, name: a.name, balance: a.balance ?? a.openingBalance ?? 0, defaultExpense: Boolean(a.isDefaultExpense), defaultIncome: Boolean(a.isDefaultIncome) })),
-    income, expense: expenses, categories: categoryRows,
+    accounts: (snapshot.accounts ?? []).filter((a) => !a.archived).map((a) => ({ ...totals(groups.get(a.id)??[]),openingDate:a.openingDate??"",id: a.id, name: a.name, balance: a.balance ?? a.openingBalance ?? 0, defaultExpense: Boolean(a.isDefaultExpense), defaultIncome: Boolean(a.isDefaultIncome) })),
+    ...totals(monthRows),
   } }).catch(() => console.warn("桌面汇总将在下次刷新时重试"));
 }

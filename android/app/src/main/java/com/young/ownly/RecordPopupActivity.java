@@ -23,6 +23,12 @@ public class RecordPopupActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if(!WidgetPlugin.local(this)){
+            Toast.makeText(this,"请在应用当前账本内记账",Toast.LENGTH_SHORT).show();
+            startActivity(new android.content.Intent(this,MainActivity.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            finish();return;
+        }
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         rowId=state==null?"WIDGET-"+UUID.randomUUID():state.getString("rowId");
         int id=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,-1);

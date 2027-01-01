@@ -79,7 +79,8 @@ final class Card {
 
         Paint.Align left=Paint.Align.LEFT, right=Paint.Align.RIGHT;
         label(account.optString("name","当前余额"),pad,top,eye-pad-13*u,14,true,left);
-        double income=d.optDouble("income",0), expense=d.optDouble("expense",0);
+        JSONObject amounts=account.has("income")?account:d;
+        double income=amounts.optDouble("income",0), expense=amounts.optDouble("expense",0);
         String balance=money(account.optDouble("balance",0));
         if (small) {
             label(balance,pad,h*.415f,w-2*pad,27,true,left);
@@ -91,7 +92,7 @@ final class Card {
         if (large) {
             label(balance,pad,h*.196f,w-2*pad,32,true,left);
             line(pad,h*.287f,w-pad,h*.287f);
-            chart(d.optJSONArray("categories"),expense);
+            chart(amounts.optJSONArray("categories"),expense);
             line(pad,h*.718f,w-pad,h*.718f);
             line(w/2,h*.76f,w/2,h*.89f);
             for(int i=0;i<2;i++) {
