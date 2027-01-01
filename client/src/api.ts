@@ -27,7 +27,9 @@ export type ApiMap = {
 export type ApiRequest<T, K extends keyof ApiMap> = T extends object ? ApiMap[K]["request"] : never;
 export type ApiResponse<T, K extends keyof ApiMap> = T extends object ? ApiMap[K]["response"] : never;
 
+type ImportRows={preview:SnapshotPayload;records:NonNullable<SnapshotPayload["records"]>};
 type Api = {
+  importRecords(args:ImportRows):Promise<void>;
   getSnapshot(args: ApiMap["getSnapshot"]["request"]): Promise<ApiMap["getSnapshot"]["response"]>;
   upsertFinanceRows(args: ApiMap["upsertFinanceRows"]["request"]): Promise<ApiMap["upsertFinanceRows"]["response"]>;
   deleteRecord(args: ApiMap["deleteRecord"]["request"]): Promise<ApiMap["deleteRecord"]["response"]>;
@@ -53,6 +55,7 @@ export function createApi(store?:Store):Api {
     else throw new Error("账本未就绪");
   }
   const api:Api = {
+  importRecords: args => serialize(()=>ledger.importRecords(args)),
   getSnapshot: args => serialize(() => ledger.getSnapshot(args)),
   upsertFinanceRows: args => serialize(() => ledger.upsertFinanceRows(args)),
   deleteRecord: args => serialize(() => ledger.deleteRecord(args)),
@@ -60,6 +63,29 @@ export function createApi(store?:Store):Api {
 };
 
 const ledger: Api = {
+  async importRecords({preview,records}){
+    if(!records.length||records.length>12000)throw new Error("请选择要导入的流水");
+    const acknowledged=store?[]:await mergeWidgetQueue();
+    const {current,tables}=await load();
+    const live=dbToSnapshot(tables);
+    if(JSON.stringify([live.accounts,live.records])!==JSON.stringify([preview.accounts,preview.records]))
+      throw new Error("账本已经变化，请刷新并重新预览");
+    const existing=new Set(live.records?.map(r=>r.id));
+    const active=new Set(live.accounts?.filter(a=>!a.archived).map(a=>a.id));
+    const next=records.map(({id,...fields})=>{
+      if(!id||existing.has(id)||!Number.isFinite(fields.amount)||fields.amount<=0||
+         (fields.accountId&&!active.has(fields.accountId))||(fields.toAccountId&&!active.has(fields.toAccountId)))
+        throw new Error("存在重复流水或无效金额、账户，已停止导入");
+      existing.add(id);
+      return mergeEdit("records",id,fields,undefined);
+    });
+    tables.records=[...(tables.records??[]),...next];
+    const checked=dbToSnapshot(tables);
+    if(store&&new TextEncoder().encode(JSON.stringify(tables)).length>1048576)
+      throw new Error("导入后将超过云端账本大小限制，请减少记录");
+    await save(tables,current);
+    if(!store)await publishWidgetSnapshot(checked,acknowledged);
+  },
   async getSnapshot() {
     const acknowledged = store?[]:await mergeWidgetQueue();
     const snapshot = dbToSnapshot((await load()).tables);

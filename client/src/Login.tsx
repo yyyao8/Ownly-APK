@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from "lucide-react";
 import { createPortal } from "react-dom";
 import { QueryClient } from "@tanstack/react-query";
 import { App as CapacitorApp } from "@capacitor/app";
@@ -12,6 +13,22 @@ type Session = Awaited<ReturnType<typeof login>>;
 const primary = "w-full rounded-full bg-[var(--accent)] px-4 py-3 text-sm font-medium text-[var(--on-accent)] disabled:opacity-50";
 const field = "mt-1 w-full rounded-lg border border-[var(--border)] bg-white/70 px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]";
 
+function PasswordField({id,label,signup,busy}:{id:string;label:string;signup:boolean;busy:boolean}){
+  const [show,set]=useState(false);
+  useEffect(()=>{if(busy)set(false)},[busy]);
+  const Icon=show&&!busy?EyeOff:Eye;
+  return <div className="text-sm">
+    <label htmlFor={id}>{label}</label>
+    <div className="relative mt-1">
+      <input id={id} className={field+" mt-0 pr-12"} disabled={busy} type={show&&!busy?"text":"password"}
+        minLength={signup?8:undefined} placeholder={signup&&id==="auth-password"?"至少 8 位":undefined}
+        spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" required />
+      <button type="button" disabled={busy} aria-pressed={show} aria-label={(show?"隐藏":"显示")+label}
+        className="absolute inset-y-0 right-0 grid w-11 place-items-center text-[var(--accent)]"
+        onClick={()=>set(!show)}><Icon size={18}/></button>
+    </div>
+  </div>
+}
 let active:AbortController|undefined;
 export function cancelManualLogin(){
   if(!active)return false;
@@ -150,18 +167,11 @@ export function Login({enter,local}:{enter:(session:Session,ready:QueryClient)=>
                 <input id="auth-email" className={field} defaultValue={address} disabled={busy}
                   type="email" autoCapitalize="none" required />
               </label>
-              <label className="block text-sm">{mode==="signup" ? "设置密码" : "密码"}
-                <input id="auth-password" className={field} disabled={busy} type="password"
-                  minLength={mode==="signup"?8:undefined} placeholder={mode==="signup"?"至少 8 位":undefined}
-                  autoComplete="off" required />
-              </label>
+              <PasswordField id="auth-password" busy={busy} signup={mode==="signup"} label={mode==="signup"?"设置密码":"密码"}/>
               {mode==="login"&&<label className="flex items-center gap-2 text-sm text-[var(--dim)]">
                 <input id="remember" type="checkbox" className="h-4 w-4 accent-[var(--accent)]" disabled={busy}/>记住登录
               </label>}
-              {mode==="signup" && <label className="block text-sm">确认密码
-                <input id="auth-repeat" className={field} type="password" disabled={busy}
-                  minLength={8} autoComplete="off" required />
-              </label>}
+              {mode==="signup" && <PasswordField id="auth-repeat" busy={busy} signup label="确认密码"/>}
               <button type="submit" className={primary} disabled={busy || (mode==="signup" && seconds>0)}>
                 {mode==="login"?"登录":seconds ? seconds+" 秒后重试":"发送验证码"}
               </button>

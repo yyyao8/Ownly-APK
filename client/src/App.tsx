@@ -1,3 +1,5 @@
+import { Center, Feedback, SwipeRow, useHidden, cancel } from "./Actions";
+import { Transfers } from "./Transfers";
 import { cancelManualLogin } from "./Login";
 import { ProfileAccount, SyncCard, SyncPanel, useBook } from "./Sync";
 import { bundledPair, normalTest, refreshPair, type Release } from "./packageChannels";
@@ -74,7 +76,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.7";
+const APP_VERSION = "1.1.8";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -1756,6 +1758,9 @@ function MineInfoPage({
   closing: boolean;
   onBack: () => void;
 }) {
+  const [feedback,setFeedback]=useState(false);
+  useBackDismiss(feedback,()=>setFeedback(false));
+  const [notes,setNotes]=useState("");
   const [channel, setChannel] = useState<"official" | "test" | null>(null);
   const [buildName, setBuildName] = useState("");
   const [switchPair, setSwitchPair] = useState(confirmedPair);
@@ -1823,6 +1828,7 @@ function MineInfoPage({
     if (updateBusy.current || !channel) return;
     updateBusy.current = true;
     setUpdateChecking(true);
+    setNotes("");
     setPairWarning("");
     setLatestRelease(null);
     setUpdateMessage("");
@@ -1845,6 +1851,7 @@ function MineInfoPage({
         : (Array.isArray(payload) ? undefined : payload);
       if (!release) throw new Error("test release not found");
       const tag = release.tag_name?.trim();
+      if("body" in release && typeof release.body==="string")setNotes(release.body.trim());
       if (!tag) throw new Error("missing release tag");
       const version = tag.replace(/^v/i, "");
       const installed = channel === "test" && /^\d+\.\d+\.\d+-test$/.test(buildName)
@@ -1887,7 +1894,7 @@ function MineInfoPage({
           <>
             <ProfileAccount />
             <p className={noteClass}>
-              在「我的」可管理账户与偏好。同步设置请进入同步中心，备份、恢复与导入导出说明请进入备份中心。
+              在「我的」可管理账户与偏好。同步设置请进入同步中心，备份与恢复请进入备份中心，导入导出在「账户与偏好」。
             </p>
             <div className="mt-4 grid grid-cols-2 gap-3 text-center">
               <div className="rounded-2xl bg-[var(--surface-alt)] px-3 py-3">
@@ -1963,6 +1970,7 @@ function MineInfoPage({
             <p className={noteClass}>
               Ownly 是你的个人账本：记账、账户余额、储蓄目标和分期都保存在手机本地。
             </p>
+            <Feedback open={feedback} set={setFeedback}/>
             <div className="mt-4 flex items-center justify-between rounded-2xl bg-[var(--surface-alt)] px-4 py-3">
               <span className="text-sm text-[var(--dim)]">当前版本</span>
               <span className="text-sm font-semibold text-[var(--text)]">v{buildName || APP_VERSION}</span>
@@ -1976,6 +1984,19 @@ function MineInfoPage({
               <RefreshCw size={16} className={updateChecking ? "animate-spin" : ""} aria-hidden />
               {updateChecking ? "检查中…" : "检查更新"}
             </button>
+            {latestRelease ? (
+              <div role="status" className="mt-3 rounded-2xl bg-[var(--surface-alt)] p-4">
+                <p className="text-sm text-[var(--text)]">发现新版本 v{latestRelease.version}</p>
+                <button
+                  type="button"
+                  disabled={updateDownloading || updateInstalling}
+                  onClick={() => void installRelease(latestRelease.url)}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  <Download size={16} aria-hidden />{updateDownloading ? "正在下载…" : updateInstalling ? "等待安装授权…" : "下载最新版"}
+                </button>
+              </div>
+            ) : null}
             {channel === "official" ? (
               <button
                 type="button"
@@ -2027,19 +2048,10 @@ function MineInfoPage({
                 </p>
               </div>
             ) : null}
-            {latestRelease ? (
-              <div role="status" className="mt-3 rounded-2xl bg-[var(--surface-alt)] p-4">
-                <p className="text-sm text-[var(--text)]">发现新版本 v{latestRelease.version}</p>
-                <button
-                  type="button"
-                  disabled={updateDownloading || updateInstalling}
-                  onClick={() => void installRelease(latestRelease.url)}
-                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-60"
-                >
-                  <Download size={16} aria-hidden />{updateDownloading ? "正在下载…" : updateInstalling ? "等待安装授权…" : "下载更新"}
-                </button>
-              </div>
-            ) : null}
+            {notes&&<section aria-label="本次更新" className="mt-4 text-sm">
+              <h3 className="font-semibold">本次更新</h3>
+              <p className="mt-2 whitespace-pre-wrap break-words leading-relaxed text-[var(--dim)]">{notes}</p>
+            </section>}
           </>
         ) : null}
       </section>
@@ -2159,17 +2171,7 @@ function DataManagePage({
             卸载应用或清除应用数据会移除本地账本。
           </p>
         </DataManageSection>
-        <DataManageSection
-          Icon={ArrowRightLeft}
-          iconClassName="bg-[var(--amber-soft)] text-[var(--amber)]"
-          title="导入导出"
-        >
-          <p className="text-sm leading-relaxed text-[var(--dim)]">
-            导出账本文件、从别处导入数据，功能之后再做，换手机时旧机导出、新机导入这一对会一起上。
-            <br />
-            导入导出功能完成前，建议换机前先保留旧设备上的应用数据。
-          </p>
-        </DataManageSection></>}
+        </>}
       </div>
     </SubPage>
   );
@@ -2248,6 +2250,7 @@ function VisibilityEyeRow({ label, Icon, iconClassName, eye, badge }: Visibility
 }
 
 function VisibilitySettingsPage({
+  snapshot,
   netAssets,
   recentIncome,
   installmentDebt,
@@ -2258,6 +2261,7 @@ function VisibilitySettingsPage({
   closing,
   onBack,
 }: {
+  snapshot: Snapshot;
   netAssets: EyeState;
   recentIncome: EyeState;
   installmentDebt: EyeState;
@@ -2268,6 +2272,7 @@ function VisibilitySettingsPage({
   closing: boolean;
   onBack: () => void;
 }) {
+  const hidden=useHidden();
   const menus: {
     id: string;
     label: string;
@@ -2362,6 +2367,15 @@ function VisibilitySettingsPage({
         onBack={onBack}
         backLabel="返回我的"
       >
+        <details className="glass mb-3 rounded-[var(--radius)] p-4 text-sm">
+          <summary className="font-semibold">已隐藏流水（{snapshot.records?.filter(r=>hidden.ids.has(r.id)).length??0}）</summary>
+          <p className="my-2 text-xs text-[var(--dim)]">仅影响当前账本在本机的流水列表，余额和统计不变。</p>
+          {hidden.error&&<p role="alert">{hidden.error}</p>}
+          {snapshot.records?.filter(r=>hidden.ids.has(r.id)).map(r=><div key={r.id} className="flex items-center justify-between gap-2 border-t border-[var(--border)] py-2">
+            <span className="min-w-0 break-words">{r.date} · {r.category} · {r.type} {fmt(r.amount)}<br/>{r.note}</span>
+            <button className="shrink-0 text-[var(--accent)]" onClick={()=>hidden.change(r.id,false)}>恢复</button>
+          </div>)}
+        </details>
         <section aria-label="隐藏显示" className="glass rounded-[var(--radius)] p-5">
           <p className="text-sm leading-relaxed text-[var(--dim)]">
             点一个菜单，设置它里面各卡片金额每次进入账本时默认是显示还是隐藏；平时点小眼睛只改当次，不改这里的默认。
@@ -5510,8 +5524,6 @@ function RecordEditForm({
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const {api} = useBook();
-  const queryClient = useQueryClient();
   const accounts = activeAccounts(snapshot);
   const [type, setType] = useState<RecordType>(
     initial?.type === "收入"
@@ -5548,20 +5560,9 @@ function RecordEditForm({
   const [time, setTime] = useState(initialTime ?? nowTimeShanghai());
   const [noteText, setNoteText] = useState(initial?.note ?? "");
   const [formError, setFormError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  useBackDismiss(confirmDelete, () => setConfirmDelete(false));
   const edit = useFinanceEdit((message) => {
     setFormError(message);
     if (message.startsWith("已保存")) onClose();
-  });
-  const deleteRecord = useMutation({
-    mutationFn: async (id: string) => await api.deleteRecord({ id }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["finance-snapshot"] });
-      onClose();
-    },
-    onError: (error) =>
-      setFormError(error instanceof Error ? error.message : "删除失败，稍后再试"),
   });
   const switchType = (next: RecordType) => {
     setType(next);
@@ -5632,8 +5633,8 @@ function RecordEditForm({
       },
     ]);
   };
-  const busy = edit.isPending || deleteRecord.isPending;
-  // Let the sheet know a save/delete is in flight so tapping the
+  const busy = edit.isPending;
+  // Let the sheet know a save is in flight so tapping the
   // backdrop can't dismiss it mid-write.
   useEffect(() => {
     onBusyChange?.(busy);
@@ -5763,43 +5764,6 @@ function RecordEditForm({
         onCancel={onClose}
         saveLabel={initial ? "保存修改" : "记上这一笔"}
       />
-      {initial ? (
-        confirmDelete ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-xs text-[var(--clay)]">确定删掉这条？删了就没了。</span>
-            <button
-              type="button"
-              aria-label="确定删除这条记录"
-              disabled={busy}
-              onClick={() => deleteRecord.mutate(initial.id)}
-              className="flex items-center gap-1 rounded-full bg-[var(--clay)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-            >
-              <Trash2 size={13} aria-hidden />
-              {deleteRecord.isPending ? "删除中…" : "确定删除"}
-            </button>
-            <button
-              type="button"
-              aria-label="取消删除"
-              disabled={busy}
-              onClick={() => setConfirmDelete(false)}
-              className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--dim)] disabled:opacity-50"
-            >
-              先不删
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            aria-label="删除这条记录"
-            disabled={busy}
-            onClick={() => setConfirmDelete(true)}
-            className="mt-3 flex items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--clay)] disabled:opacity-50"
-          >
-            <Trash2 size={13} aria-hidden />
-            删除这条
-          </button>
-        )
-      ) : null}
       <EditNote text={formError} />
     </div>
   );
@@ -6107,6 +6071,19 @@ function RecordsSection({
   // 流水只看一天：默认今天，右上角日期按钮弹日历气泡换日子。
   const [selectedDate, setSelectedDate] = useState(today);
   const dayRecords = records.filter((r) => r.date === selectedDate);
+  const {api}=useBook();
+  const queryClient=useQueryClient();
+  const hidden=useHidden();
+  const visible=dayRecords.filter(r=>!hidden.ids.has(r.id));
+  const [swiped,swipe]=useState<string|null>(null);
+  const [deleting,ask]=useState<RecordItem|null>(null);
+  const deletion=useMutation({
+    mutationFn:(r:RecordItem)=>api.deleteRecord({id:r.id}),
+    onSuccess:async()=>{ask(null);await queryClient.invalidateQueries({queryKey:["finance-snapshot"]})}
+  });
+  useBackDismiss(!!swiped,()=>swipe(null));
+  useBackDismiss(!!deleting,()=>{if(!deletion.isPending)ask(null)});
+  useEffect(()=>swipe(null),[selectedDate]);
   const dayExpense = dayRecords
     .filter((r) => r.type === "支出")
     .reduce((s, r) => s + r.amount, 0);
@@ -6302,18 +6279,27 @@ function RecordsSection({
           ref={listRef}
           className="record-scroll record-list -mr-6 mt-3 h-[22.75rem] min-h-0 overflow-y-auto overscroll-contain pr-6"
         >
-          {dayRecords.length === 0 ? (
+          {hidden.error&&<p role="alert">{hidden.error}</p>}
+          {deleting&&<Center title="删除这条记录？" close={()=>{if(!deletion.isPending)ask(null)}}>
+            <p className="my-4 break-words text-sm">{deleting.date} · {deleting.category} · {fmt(deleting.amount)}<br/>{deleting.note}</p>
+            {deletion.isError&&<p role="alert">删除失败，请重试。</p>}
+            <div className="grid grid-cols-2 gap-3">
+              <button disabled={deletion.isPending} className={cancel} onClick={()=>ask(null)}>取消</button>
+              <button disabled={deletion.isPending} aria-label="确定删除这条记录" className="rounded-full bg-[var(--clay)] text-sm text-white" onClick={()=>deletion.mutate(deleting)}>确认删除</button>
+            </div>
+          </Center>}
+          {visible.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center px-4 text-center">
               <NotebookPen size={28} aria-hidden className="text-[var(--dim)]" />
               <p className="mt-2.5 text-sm leading-relaxed text-[var(--dim)]">
-                {selectedDate === today
+                {dayRecords.length?"流水已隐藏，可在「我的 → 隐藏显示」恢复。":selectedDate === today
                   ? "今天还没有账单。点上面「记一笔」，把今天花的第一笔记下来吧。"
                   : `${shortDateLabel(selectedDate, today)}没有账单，换一天看看，或者点上面「记一笔」补上。`}
               </p>
             </div>
           ) : (
             <ul className="divide-y divide-[var(--border)]">
-              {dayRecords.map((r) => {
+              {visible.map((r) => {
                       const meta = categoryMeta(r.category, r.type);
                       const Icon = meta.Icon;
                       const isIncome = r.type === "收入";
@@ -6328,13 +6314,14 @@ function RecordsSection({
                           : (fromName ?? toName)
                         : fromName;
                       return (
-                        <li key={r.id}>
+                        <SwipeRow key={r.id} open={swiped===r.id} set={v=>swipe(v?r.id:null)}
+                          hide={()=>hidden.change(r.id,true)} edit={()=>sheet.open(r)} remove={()=>{deletion.reset();ask(r)}}>
                           <button
                             type="button"
                             aria-label={`编辑记录 ${r.category}${accountLabel ? ` ${accountLabel}` : ""}${timeLabel ? ` ${timeLabel}` : ""}${r.note ? ` ${r.note}` : ""} ${isTransfer ? "转账" : isCalibrate ? "校准调整" : isIncome ? "收入" : "支出"} ${fmt(r.amount)}`}
                             aria-haspopup="dialog"
                             onClick={() => sheet.open(r)}
-                            className="record-row flex w-full items-center gap-4 text-left"
+                            className={"record-row flex w-full items-center overflow-hidden text-left "+(swiped===r.id?"gap-1 [&>span:first-child]:hidden":"gap-4")}
                           >
                             <span
                               aria-hidden
@@ -6389,7 +6376,7 @@ function RecordsSection({
                               {fmt(r.amount)}
                             </span>
                           </button>
-                        </li>
+                        </SwipeRow>
                       );
               })}
             </ul>
@@ -7253,13 +7240,13 @@ function IncomeStatsSection({ snapshot }: { snapshot: Snapshot }) {
   const emptyText =
     period === "week"
       ? isCurrent
-        ? "这周还没有收入记录"
-        : "这一周还没有收入记录"
+        ? "这周暂无收入"
+        : "这一周暂无收入"
       : period === "month"
-        ? "这个月还没有收入记录"
+        ? "这个月暂无收入"
         : isCurrent
-          ? "今年还没有收入记录"
-          : "这一年还没有收入记录";
+          ? "今年暂无收入"
+          : "这一年暂无收入";
 
   // 点气泡外面（或按 Esc）收起。
   useEffect(() => {
@@ -7366,18 +7353,6 @@ function IncomeStatsSection({ snapshot }: { snapshot: Snapshot }) {
       (best, b) => (best === undefined || b.amount > best.amount ? b : best),
       undefined,
     );
-  const barTitle =
-    period === "week"
-      ? isCurrent
-        ? "本周每天收入"
-        : "这周每天收入"
-      : period === "month"
-        ? isCurrent
-          ? "本月每周收入"
-          : `${Number(selMonth.slice(5, 7))}月每周收入`
-        : isCurrent
-          ? "今年每月收入"
-          : `${selYear}年每月收入`;
   // 周/月柱子少，每根柱顶都标金额（选中的那根用小药丸突出）；
   // 年 12 根太挤，只标选中的那根，药丸可以比柱子宽、居中溢出。
   const showBarValues = period !== "year";
@@ -7585,34 +7560,18 @@ function IncomeStatsSection({ snapshot }: { snapshot: Snapshot }) {
           ) : null}
         </div>
       </div>
-      <p className="mt-1 text-xs text-[var(--dim)]">{rangeLabel}</p>
-
-      <div className="mt-2 flex shrink-0 items-end gap-3">
-        <span className="font-[family-name:var(--font-ledger)] text-3xl font-semibold leading-none text-[var(--accent)]">
+      <div className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span className="min-w-0 break-all font-[family-name:var(--font-ledger)] text-3xl font-semibold leading-none text-[var(--accent)]">
           <AnimatedMoney value={total} />
         </span>
-        <span className="pb-0.5 text-sm text-[var(--dim)]">
-          {period === "week"
-            ? isCurrent
-              ? "本周"
-              : "这周"
-            : period === "month"
-              ? isCurrent
-                ? "本月"
-                : "这个月"
-              : isCurrent
-                ? "本年"
-                : "这一年"}
-          共 {inPeriod.length} 笔
-        </span>
+        <div className="ml-auto text-right text-xs leading-relaxed text-[var(--dim)]">
+          <p>{rangeLabel}</p><p>共 {inPeriod.length} 笔</p>
+        </div>
       </div>
       {/* 柱状图跟随周/月/年和气泡框选的时段：点柱子，金额显示在
           柱顶的小药丸上（不再占图上方一行），无二级页。key 带
           周期+起始日，切换时柱子重挂载、逐根长出来。 */}
       <div className="mt-3 flex min-h-0 flex-1 flex-col border-t border-[var(--border)] pt-2.5">
-        <h3 className="shrink-0 text-sm font-medium text-[var(--text)]">
-          {barTitle}
-        </h3>
         <div
           key={`${period}-${range.start}`}
           className="mt-2 flex min-h-0 flex-1 items-end gap-1.5"
@@ -7678,7 +7637,7 @@ function IncomeStatsSection({ snapshot }: { snapshot: Snapshot }) {
         </div>
         {total <= 0 ? (
           <p className="mt-2 shrink-0 text-center text-xs text-[var(--dim)]">
-            {emptyText}，去记账页记一笔，柱子就会长出来。
+            {emptyText}
           </p>
         ) : null}
       </div>
@@ -7973,7 +7932,7 @@ export function App() {
   const [subPage, setSubPage] = useState<
     | "installments"
     | "salary"
-    | "data" | "backup"
+    | "data" | "backup" | "transfers"
     | "widget"
     | "visibility"
     | "accounts"
@@ -7993,7 +7952,7 @@ export function App() {
     page:
       | "installments"
       | "salary"
-      | "data" | "backup"
+      | "data" | "backup" | "transfers"
       | "widget"
       | "visibility"
       | "accounts"
@@ -8625,6 +8584,8 @@ export function App() {
                       ariaLabel="隐藏显示，管理各卡片金额默认状态"
                       onClick={() => openSubPage("visibility")}
                     />
+                    <MineEntryRow Icon={ArrowRightLeft} title="导入导出" description="交易账单、Excel 与 CSV 流水"
+                      iconClassName="bg-[var(--accent-soft)] text-[var(--accent)]" ariaLabel="导入导出" onClick={()=>openSubPage("transfers")}/>
                     <MineEntryRow
                       Icon={Layers}
                       iconClassName="bg-[rgba(62,124,177,0.12)] text-[#3e7cb1]"
@@ -8682,6 +8643,9 @@ export function App() {
                 onBack={closeSubPage}
               />
             ) : null}
+            {subPage==="transfers"&&<SubPage title="导入导出" Icon={ArrowRightLeft} iconClassName="text-[var(--accent)]" closing={subClosing} onBack={closeSubPage} backLabel="返回我的">
+              <Transfers snapshot={snapshot} expense={EXPENSE_CATEGORIES.map(x=>x.name)} income={INCOME_CATEGORIES.map(x=>x.name)}/>
+            </SubPage>}
             {subPage === "widget" ? (
               <WidgetPreviewPage
                 fetchedAt={data?.fetchedAt ?? null}
@@ -8698,7 +8662,7 @@ export function App() {
               />
             ) : null}
             {subPage === "visibility" ? (
-              <VisibilitySettingsPage
+              <VisibilitySettingsPage snapshot={snapshot}
                 netAssets={netAssetsEye}
                 recentIncome={recentIncomeEye}
                 installmentDebt={installmentDebtEye}

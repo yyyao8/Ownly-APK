@@ -14,7 +14,7 @@ Object.assign(w,{indexedDB,TextEncoder,TextDecoder,ResizeObserver:class {observe
 const wait=(ms=100)=>new Promise(r=>setTimeout(r,ms));
 const email="tester@example.invalid",owner=randomUUID(),ledger=randomUUID(),token=randomUUID();
 const code=String(Math.floor(Math.random()*1000000)).padStart(6,"0");
-const installed=rollback?"1.1.6-test":"1.1.7-test";
+const installed=rollback?"1.1.7-test":"1.1.8-test";
 let invalidOwner=false,offline=false,saved,refresh=randomUUID();const downloads=[];
 let trace=false,manualFailure="";
 const stages=[];
@@ -35,10 +35,10 @@ w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['
  }};
 const state={owner,ledger,site:"B"};
 const base="https://github.com/yyyao8/Ownly-APK/releases/download/";
-const pair="rollback-v1.1.7-prev1.1.6-r1-c22";
+const pair="rollback-v1.1.8-prev1.1.7-r1-c23";
 const release=(tag,name)=>({tag_name:tag,prerelease:true,assets:[{name,state:"uploaded",size:10,browser_download_url:base+tag+"/"+name}]});
-const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.6-test.apk"),
- release("v1.1.7-test","Ownly-v1.1.7-test.apk"),release("v1.1.6-test","Ownly-v1.1.6-test.apk")];
+const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.7-test.apk"),
+ release("v1.1.8-test","Ownly-v1.1.8-test.apk"),release("v1.1.7-test","Ownly-v1.1.7-test.apk")];
 let writes=0,bad=0,reads=0,version;
 const response=data=>new Response(JSON.stringify(data));
 w.fetch=async(url,opts)=>{
@@ -185,11 +185,11 @@ await click("打开我的栏目");if(!rollback){assert.equal(doc.querySelector("
 assert.ok(doc.body.textContent.includes("暂无安装包"));
 if(rollback){
  await click("下载更新");
- assert.equal(downloads[0],base+"v1.1.7-test/Ownly-v1.1.7-test.apk");
+ assert.equal(downloads[0],base+"v1.1.8-test/Ownly-v1.1.8-test.apk");
 }else{
  const target=[...doc.querySelectorAll("button")].find(b=>b.textContent.includes("本地回退包"));
  target.click();await wait();
- assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.6-test.apk");
+ assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.7-test.apk");
 }
 assert.equal(bad,0);
 console.log("Release UI passed",installed,rollback?"normal upgrade":"registration, manual copy, logout and rollback");

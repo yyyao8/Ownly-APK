@@ -1,0 +1,45 @@
+import "fake-indexeddb/auto";
+import assert from "node:assert/strict";
+import {api,createApi} from "../client/src/api";
+import {storeFor} from "../client/src/book";
+import {headerIndex,mapping,parseFile,analyze,identify,source,output} from "../client/src/statements";
+
+const snap=async(book=api)=>(await book.getSnapshot({})).snapshot;
+await api.upsertFinanceRows({rows:["钱包","银行卡"].map((name,i)=>({table:"accounts" as const,id:"a"+i,fields:{name,openingBalance:100,openingDate:"2025-01-01"}}))});
+const before=await snap();
+const wx="微信支付账单明细列表\r\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注\r\n";
+const charge="2026-12-30 10:12:23,餐饮,店铺,面,支出,¥23.45,钱包,支付成功,4200000000000000123456789,123,午餐";
+const ali="支付宝交易记录明细\n交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注\n2026-12-30 12:00:00,工资,公司,1,薪资,收入,450,银行卡,交易成功,98765432100000000000,123,十二月";
+const plan=async(text:string,s=before)=>{
+ const rows=parseFile(new TextEncoder().encode(text)),i=headerIndex(rows);
+ return identify(analyze(rows,i,mapping(rows[i]!),s,{accounts:{},categories:{},types:{}},["餐饮","工资"]),s.records??[],source(rows,i)==="Ownly")
+};
+const rows=await plan(wx+[charge,charge,charge.replace("支付成功","交易关闭"),charge.replace("支付成功","已退款"),charge.replace("支出","不计收支"),charge.replace("餐饮","转账").replace("4200","4300"),charge.replace("12-30","02-30")].join("\r\n"));
+assert.deepEqual(rows.map(x=>x.blocked),[false,true,true,true,true,false,true]);
+assert.equal(rows[5]?.review,true);
+const pay=(await plan(ali))[0]!;
+assert.equal(pay.record.type,"收入");assert.equal(pay.record.accountId,"a1");
+const records=[rows[0]!.record,pay.record];
+assert.deepEqual(await snap(),before);
+await assert.rejects(api.importRecords({preview:before,records:[...records,pay.record]}));
+assert.deepEqual(await snap(),before);
+await api.importRecords({preview:before,records});
+const post=await snap();
+assert.equal(post.records?.length,2);
+assert.equal(post.accounts?.find(a=>a.id==="a0")?.balance,76.55);
+assert.ok((await plan(wx+charge,post))[0]?.blocked);
+await assert.rejects(api.importRecords({preview:before,records}));
+const csv=new TextDecoder().decode(output(post,"csv"));
+assert.ok((await plan(csv,post)).every(r=>r.blocked));
+const copy=await plan(csv);
+assert.equal(copy.length,2);assert.ok(copy.every(x=>!x.blocked));
+assert.deepEqual(copy.map(c=>c.record.id),post.records!.map(r=>r.id));
+const make=()=>createApi(storeFor({owner:crypto.randomUUID(),ledger:crypto.randomUUID()} as any));
+const a=make(),b=make(),base=await snap(a);
+const one={...pay.record,accountId:""};
+const results=await Promise.allSettled([a.importRecords({preview:base,records:[one]}),a.importRecords({preview:base,records:[one]})]);
+assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+assert.equal((await snap(a)).records?.length,1);
+assert.equal((await snap(b)).records?.length,0);
+assert.deepEqual(await snap(),post);
+console.log("WeChat, Alipay, refunds, duplicates, CSV roundtrip, atomic imports, stale preview and account isolation passed");
