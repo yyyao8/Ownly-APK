@@ -51,3 +51,5 @@ for round in 1 2; do
 done
 install Ownly-v1.1.0.10-test.apk 25 1.1.0.10-test
 echo "Repeated same-code installs passed on Android 15"
+
+python3 scripts/sync/android-bills.py

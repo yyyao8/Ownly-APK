@@ -89,6 +89,7 @@ function Editor({snapshot,bills,initial,busy,submit,close}:{snapshot:Snapshot;bi
       <Label name="金额（元）"><input className={field} inputMode="decimal" placeholder="0.00" value={amount} onChange={e=>text(e.target.value)}/></Label>
       <Label name="周期"><select className={field} value={data.cycle} onChange={e=>set({...data,cycle:e.target.value})}>{cycles.map(c=><option key={c}>{c}</option>)}</select></Label>
     </>}
+    {linked&&data.source&&<p className={muted}>{options.get(data.source)??"原项目已结束或不可用"}</p>}
     <Fields {...{data,set,snapshot}}/>
     <Toggle data={data} set={set}/>
     <div className="flex justify-end gap-2">

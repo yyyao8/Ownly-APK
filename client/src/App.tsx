@@ -2477,8 +2477,8 @@ function SubscriptionRow({
   busy: boolean;
 }) {
   const cancelled = item.status === "已取消";
-  const renewal =
-    item.startDate && !cancelled ? nextRenewal(item.startDate, item.cycle) : null;
+  const scheduled=useQueryClient().getQueryData<ApiResponse<typeof api,"getSnapshot">>(["finance-snapshot"])?.bills?.rules.find(r=>r.kind==="订阅"&&r.source===item.id&&r.enabled);
+  const renewal = !cancelled ? scheduled?.next || (item.startDate ? nextRenewal(item.startDate,item.cycle) : null) : null;
   return (
     <li className="flex items-start justify-between gap-3">
       <div className="min-w-0">

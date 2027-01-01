@@ -104,11 +104,13 @@ function change(book:DbData,b:Bills,cmd:Command,date:string){
     return;
   }
   const d=cmd.draft??prev!;
+  if(d.kind==="订阅"||d.kind==="分期")requireOk(d.source,"请先选择关联项目");
   const r:Rule={...d,id:prev?.id??crypto.randomUUID(),through:prev?.through??"",anchor:d.start,
     next:"",signature:"",enabled:cmd.action==="resume"||d.enabled,reason:""};
-  if(cmd.action==="save"&&prev?.kind===r.kind&&prev.start===r.start)r.anchor=prev.anchor;
+
   if(r.kind==="转账")r.category="转账";
   r.signature=bind(book,r);
+  if(cmd.action==="resume"&&prev)requireOk(r.signature===prev.signature,"原账单有变化，请编辑规则重新确认");
   requireOk(!b.rules.some(x=>x!==prev&&JSON.stringify(identity(x))===JSON.stringify(identity(r))),"已存在同类规则，请编辑原规则");
   const floor=[date,r.start,r.through?after(r.through):""].sort().at(-1)!;
   advance(book,r,floor);

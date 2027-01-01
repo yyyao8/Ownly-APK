@@ -77,6 +77,7 @@ jobs:
           unzip -q Ownly-local-v1.1.9-test.apk 'assets/public/*' -d "$RUNNER_TEMP/local"
           BUNDLE_DIR="$RUNNER_TEMP/full/assets/public" node --experimental-vm-modules "$RUNNER_TEMP/suite/ui.mjs"
           ROLLBACK=1 BUNDLE_DIR="$RUNNER_TEMP/local/assets/public" node --experimental-vm-modules "$RUNNER_TEMP/suite/ui.mjs"
+          node --experimental-vm-modules "$RUNNER_TEMP/suite/bill-ui.mjs" "$RUNNER_TEMP/full/assets/public" "$RUNNER_TEMP/local/assets/public"
       - name: Verify repeated installs on Android 15
         timeout-minutes: 12
         run: |
