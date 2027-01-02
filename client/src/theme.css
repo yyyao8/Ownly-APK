@@ -403,10 +403,10 @@ html[data-hatch-view="widget"][data-hatch-size="watch_round"] {
   min-height: 38rem;
 }
 @media (max-width: 370px) {
-  section[aria-label="收入统计"] { padding-inline: 0.75rem; }
-  section[aria-label="收入统计"] > div:first-child { gap: 0.35rem; }
-  section[aria-label="收入统计"] h2 { white-space: nowrap; font-size: 1rem; }
-  [aria-label="收入统计周期"] button { padding-inline: 0.55rem; }
+  section:is([aria-label="收入统计"], [aria-label="支出统计"]) { padding-inline: 0.75rem; }
+  section:is([aria-label="收入统计"], [aria-label="支出统计"]) > div:first-child { gap: 0.35rem; }
+  section:is([aria-label="收入统计"], [aria-label="支出统计"]) h2 { white-space: nowrap; font-size: 1rem; }
+  :is([aria-label="收入统计周期"], [aria-label="支出统计周期"]) button { padding-inline: 0.55rem; }
 }
 
 /* Keep scrolling content outside the translucent header and bottom nav. */
@@ -425,4 +425,39 @@ html[data-hatch-view="widget"][data-hatch-size="watch_round"] {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 .account-tip { left: calc(var(--tip) - 7px); top: -6px; }
-.account-options[data-side="above"] .account-tip { top: auto; bottom: -6px; }
+
+/* 年度柱状图按图表实际宽度为 12 个等宽月份留出间隔。 */
+[data-year-bars] {
+  container-type: inline-size;
+}
+
+[data-year-bars] [data-bar-label] {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: clamp(8px, 3.25cqw, 11px);
+  line-height: 14px;
+}
+
+/* 日期选项展开时只改变透明度，快速点击也能命中同一行。 */
+@keyframes expense-picker-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .popover-in[aria-label="选择支出统计时间"] {
+    animation: expense-picker-in 150ms ease-out both;
+  }
+}
+
+.account-sort-row {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.account-sort-row[data-sorting] {
+  z-index: 1;
+  cursor: grabbing;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 5px 18px rgb(43 38 32 / 16%), 0 0 0 1px var(--accent-soft);
+}

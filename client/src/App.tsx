@@ -1,6 +1,6 @@
 import { BillsPage,useLink } from "./BillsPage";
 import { due,type Command } from "./bills";
-import { Repeat2 } from "lucide-react";
+import { Menu, Repeat2 } from "lucide-react";
 import { Center, Feedback, SwipeRow, useHidden, cancel } from "./Actions";
 import { Transfers } from "./Transfers";
 import { cancelManualLogin } from "./Login";
@@ -21,7 +21,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   CircleEllipsis,
   CircleUserRound,
   Clock,
@@ -61,6 +60,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { startAccountDrag } from "./accountDrag";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
@@ -79,7 +79,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.1.2";
+const APP_VERSION = "1.1.1.3";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -2734,10 +2734,12 @@ function AccountBubbleSelect({
   accounts,
   valueId,
   onPick,
+  compactLabel,
   allowNone = false,
   onPickNone,
 }: {
   label: string;
+  compactLabel?: string;
   accounts: AccountItem[];
   valueId: string | null;
   onPick: (id: string) => void;
@@ -2753,48 +2755,64 @@ function AccountBubbleSelect({
   useLayoutEffect(()=>{
     if(!bubble.mounted)return;
     const button=trigger.current!,panel=menu.current!,frame=bounds.current!;
-    const vv=window.visualViewport;
-    function place(){
-      const anchor=button.getBoundingClientRect();
-      const inset=getComputedStyle(frame);
-      const margin=(v:string)=>Math.max(16,parseFloat(v)||0);
-      const left=(vv?.offsetLeft??0)+margin(inset.paddingLeft);
-      const top=(vv?.offsetTop??0)+margin(inset.paddingTop);
-      const right=(vv?.offsetLeft??0)+(vv?.width??innerWidth)-margin(inset.paddingRight);
-      const bottom=(vv?.offsetTop??0)+(vv?.height??innerHeight)-margin(inset.paddingBottom);
-      const width=Math.min(Math.max(anchor.width,264),right-left);
-      const x=Math.max(left,Math.min(anchor.right-width,right-width));
-      // Leave space for the form actions whenever the viewport allows.
-      const above=anchor.top-top-9,below=bottom-anchor.bottom-9;
-      const available=below>135?below-60:below;
-      const up=available<225&&above>available;
-      const max=Math.max(0,Math.min(224,(bottom-top)*0.40,up?above:available));
-      const tip=Math.min(width-18,Math.max(18,anchor.right-18-x));
-      const y=up?anchor.top-9:anchor.bottom+9;
-      Object.assign(panel.style,{
-        width:width+"px",left:x+"px",top:up?"auto":Math.max(top,y)+"px",
-        bottom:up?Math.max(innerHeight-bottom,innerHeight-y)+"px":"auto",
-        transformOrigin:tip+"px "+(up?"bottom":"top"),
+    const vv = window.visualViewport;
+    const sheet = button.closest<HTMLElement>('[role="dialog"]');
+    const content = sheet?.firstElementChild as HTMLElement | undefined;
+    const padding = content?.style.paddingBottom ?? "";
+    const base = content ? parseFloat(getComputedStyle(content).paddingBottom) || 0 : 0;
+    let extra = 0;
+    function place() {
+      let anchor = button.getBoundingClientRect();
+      const inset = getComputedStyle(frame);
+      const margin = (v: string) => Math.max(16, parseFloat(v) || 0);
+      const left = (vv?.offsetLeft ?? 0) + margin(inset.paddingLeft);
+      const top = (vv?.offsetTop ?? 0) + margin(inset.paddingTop);
+      const right = (vv?.offsetLeft ?? 0) + (vv?.width ?? innerWidth) - margin(inset.paddingRight);
+      const bottom = (vv?.offsetTop ?? 0) + (vv?.height ?? innerHeight) - margin(inset.paddingBottom);
+      const width = Math.max(0, Math.min(Math.max(anchor.width, 264), right - left));
+      const x = Math.max(left, Math.min(anchor.right - width, right - width));
+      const gap = 9;
+      const desired = Math.min(160, (bottom - top) * 0.42);
+      if (sheet && content) {
+        // Keep the trigger in view even when the keyboard shortens the visual viewport.
+        const room = anchor.top - Math.max(top, sheet.getBoundingClientRect().top);
+        const shift = Math.floor(Math.min(room, desired + gap + anchor.bottom - bottom));
+        if (shift > 0) {
+          const missing = shift - (sheet.scrollHeight - sheet.clientHeight - sheet.scrollTop);
+          if (missing > 0) {
+            extra += Math.ceil(missing);
+            content.style.paddingBottom = base + extra + "px";
+          }
+          anchor = button.getBoundingClientRect();
+          sheet.scrollTop += Math.min(shift, Math.max(0, Math.ceil(desired + gap + anchor.bottom - bottom)));
+          anchor = button.getBoundingClientRect();
+        }
+      }
+      const y = Math.max(top, anchor.bottom + gap);
+      const max = Math.max(0, Math.min(224, bottom - y));
+      const tip = Math.min(width - 18, Math.max(18, anchor.right - 18 - x));
+      Object.assign(panel.style, {
+        width: width + "px", left: x + "px", top: y + "px",
+        transformOrigin: tip + "px top",
       });
-      panel.style.setProperty("--tip",tip+"px");
-      panel.style.setProperty("--menu-height",max+"px");
-      panel.dataset.side=up?"above":"below";
+      panel.style.setProperty("--tip", tip + "px");
+      panel.style.setProperty("--menu-height", max + "px");
     }
     place();
-    const sheet=button.closest('[role="dialog"]');
-    const raf=requestAnimationFrame(place);
-    window.addEventListener("resize",place);
-    sheet?.addEventListener("scroll",place);
-    sheet?.addEventListener("animationend",place);
-    vv?.addEventListener("resize",place);
-    vv?.addEventListener("scroll",place);
-    return ()=>{
+    const raf = requestAnimationFrame(place);
+    window.addEventListener("resize", place);
+    sheet?.addEventListener("scroll", place);
+    sheet?.addEventListener("animationend", place);
+    vv?.addEventListener("resize", place);
+    vv?.addEventListener("scroll", place);
+    return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener("resize",place);
-      sheet?.removeEventListener("scroll",place);
-      sheet?.removeEventListener("animationend",place);
-      vv?.removeEventListener("resize",place);
-      vv?.removeEventListener("scroll",place);
+      window.removeEventListener("resize", place);
+      sheet?.removeEventListener("scroll", place);
+      sheet?.removeEventListener("animationend", place);
+      vv?.removeEventListener("resize", place);
+      vv?.removeEventListener("scroll", place);
+      if (content && extra) content.style.paddingBottom = padding;
     };
   },[bubble.mounted]);
   const selected =
@@ -2803,24 +2821,24 @@ function AccountBubbleSelect({
   const selectedIndex = selected ? accounts.indexOf(selected) : 0;
   return (
     <div className="block min-w-0">
-      <span className="text-xs text-[var(--dim)]">{label}</span>
-      <div className="relative mt-1">
+      {!compactLabel && <span className="text-xs text-[var(--dim)]">{label}</span>}
+      <div className={compactLabel ? "relative" : "relative mt-1"}>
         <button ref={trigger}
           type="button"
           aria-label={`${label}，当前${selected?.name ?? (allowNone ? "不关联账户" : "未选")}，点击选择`}
           aria-haspopup="true"
           aria-expanded={bubble.expanded}
           onClick={() => bubble.toggle()}
-          className="flex w-full items-center gap-1.5 rounded-lg border border-[var(--border)] bg-white/70 px-2.5 py-2 text-sm text-[var(--text)]"
+          className={compactLabel ? "flex h-10 w-full items-center gap-1 rounded-xl bg-white/70 px-2 text-[13px] max-[350px]:gap-0.5 max-[350px]:px-1 max-[350px]:text-xs text-[var(--text)]" : "flex w-full items-center gap-1.5 rounded-lg border border-[var(--border)] bg-white/70 px-2.5 py-2 text-sm max-[360px]:gap-1 max-[360px]:px-1.5 max-[360px]:text-xs max-[360px]:leading-5 text-[var(--text)]"}
         >
-          {selected ? (
+          {compactLabel ? <span className="shrink-0 text-[var(--dim)]">{compactLabel} ·</span> : selected ? (
             <span
               aria-hidden
               className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: accountColor(selected, selectedIndex) }}
             />
           ) : null}
-          <span className="min-w-0 flex-1 truncate text-left">
+          <span className={compactLabel ? "min-w-0 flex-1 truncate text-left" : "min-w-0 flex-1 break-all text-left"}>
             {selected?.name ?? (allowNone ? "不关联账户" : "选账户")}
           </span>
           <ChevronDown
@@ -3482,20 +3500,33 @@ function AccountManagePage({
       })),
     );
   };
-  const move = (index: number, delta: number) => {
+  const skipClick = useRef(false);
+  const cancelDrag = useRef<(() => void) | undefined>(undefined);
+  const order = JSON.stringify(accounts.map((a) => a.id));
+  useLayoutEffect(() => () => cancelDrag.current?.(), [order, closing, edit.isPending]);
+  const move = (index: number, target: number) => {
+    if (edit.isPending || target === index || target < 0 || target >= accounts.length) return;
     const next = [...accounts];
-    const target = index + delta;
-    if (target < 0 || target >= next.length) return;
     const [moved] = next.splice(index, 1);
     if (!moved) return;
     next.splice(target, 0, moved);
-    edit.mutate(
-      next.map((a, i) => ({
-        table: "accounts" as const,
-        id: a.id,
-        fields: { sortOrder: i },
-      })),
-    );
+    // Legacy ledgers without explicit defaults use the first active account.
+    // Preserve that choice if the first row changes.
+    const first = accounts[0];
+    const pinExpense = next[0] !== first && !accounts.some((a) => a.isDefaultExpense);
+    const pinIncome = next[0] !== first && !accounts.some((a) => a.isDefaultIncome);
+    const rows: EditRow[] = next.map((a, sortOrder) => ({
+      table: "accounts",
+      id: a.id,
+      fields: {
+        sortOrder,
+        ...(a === first && pinExpense ? { isDefaultExpense: 1 } : {}),
+        ...(a === first && pinIncome ? { isDefaultIncome: 1 } : {}),
+      },
+    }));
+    edit.mutate(rows, {
+      onSuccess: () => setNote(`${moved.name} 已移至第 ${target + 1} 位`),
+    });
   };
   return (
     <SubPage
@@ -3507,97 +3538,102 @@ function AccountManagePage({
       backLabel="返回"
     >
       <div className="space-y-4">
-        <section aria-label="默认账户" className="glass rounded-[var(--radius)] p-5">
-          <h3 className="font-[family-name:var(--font-ledger)] text-base font-semibold text-[var(--text)]">
+        <section aria-label="默认账户" className="glass rounded-[var(--radius)] p-4">
+          <h3 className="text-sm font-medium text-[var(--dim)]">
             默认账户
           </h3>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
-            记一笔时先选好的账户，支出和收入各记各的，记的时候也能临时换。
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-3">
+          <div className="mt-2 grid grid-cols-2 gap-2">
             <AccountBubbleSelect
-              label="默认支出账户"
+              compactLabel="支出" label="默认支出账户"
               accounts={accounts}
               valueId={defaultAccount(snapshot, "支出")?.id ?? null}
               onPick={(id) => setDefault("支出", id)}
             />
             <AccountBubbleSelect
-              label="默认收入账户"
+              compactLabel="收入" label="默认收入账户"
               accounts={accounts}
               valueId={defaultAccount(snapshot, "收入")?.id ?? null}
               onPick={(id) => setDefault("收入", id)}
             />
           </div>
         </section>
-        <section aria-label="存钱地" className="glass rounded-[var(--radius)] p-5">
+        <section aria-label="存钱账户" className="glass rounded-[var(--radius)] p-4">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="font-[family-name:var(--font-ledger)] text-base font-semibold text-[var(--text)]">
-              存钱地
+            <h3 className="text-sm font-medium text-[var(--dim)]">
+              存钱账户
             </h3>
             <EditButton label="新增账户" icon="plus" popupOpen={sheet.sheet !== null} onClick={() => sheet.open(null)} />
           </div>
           {accounts.length === 0 ? (
-            <p className="mt-3 text-sm text-[var(--dim)]">还没有存钱地，点「新增」加第一个。</p>
+            <p className="mt-3 text-sm text-[var(--dim)]">还没有存钱账户，点「新增」加第一个。</p>
           ) : (
-            <ul className="mt-2 divide-y divide-[var(--border)]">
-              {accounts.map((a, i) => (
-                <li key={a.id} className="flex items-center gap-2 py-2.5">
-                  <span
-                    aria-hidden
-                    className="h-3 w-3 shrink-0 rounded-full"
-                    style={{ backgroundColor: accountColor(a, i) }}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-sm font-medium text-[var(--text)]">{a.name}</span>
-                      {a.isDefaultExpense ? (
-                        <span className="rounded-full bg-[var(--clay-soft)] px-1.5 py-0.5 text-[10px] text-[var(--clay)]">默认支出</span>
-                      ) : null}
-                      {a.isDefaultIncome ? (
-                        <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] text-[var(--accent)]">默认收入</span>
-                      ) : null}
-                    </span>
-                    <span className="mt-0.5 block text-xs tabular-nums text-[var(--dim)]">
-                      {a.type ? `${a.type} · ` : ""}余额 {fmt(accountBalance(a))}
-                      {a.openingDate ? ` · 起始 ${a.openingDate}` : ""}
-                    </span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      aria-label={`把 ${a.name} 上移`}
-                      disabled={i === 0 || edit.isPending}
-                      onClick={() => move(i, -1)}
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[var(--dim)] disabled:opacity-35"
-                    >
-                      <ChevronUp size={15} aria-hidden />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`把 ${a.name} 下移`}
-                      disabled={i === accounts.length - 1 || edit.isPending}
-                      onClick={() => move(i, 1)}
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[var(--dim)] disabled:opacity-35"
-                    >
-                      <ChevronDown size={15} aria-hidden />
-                    </button>
+            <ul className="mt-2 divide-y divide-[var(--border)]" aria-label="资金账户">
+              {accounts.map((a, i) => {
+                const date = a.openingDate?.match(/^\d{4}-\d{2}-\d{2}$/)
+                  ? a.openingDate.slice(2).replaceAll("-", ".") : "";
+                const balance = fmt(accountBalance(a));
+                const expense = defaultAccount(snapshot, "支出")?.id === a.id;
+                const income = defaultAccount(snapshot, "收入")?.id === a.id;
+                const label = [a.name, a.type, date, balance].filter(Boolean).join(" · ");
+                return (
+                  <li key={a.id}>
                     <button
                       type="button"
                       aria-label={`编辑账户 ${a.name}`}
+                      aria-description={`${date ? "起始 " + date + "，" : ""}余额 ${balance}，第 ${i + 1} 项。长按拖动或按 Alt 加上下方向键排序。`}
+                      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                       aria-haspopup="dialog"
-                      onClick={() => sheet.open(a)}
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[var(--dim)]"
+                      title={label}
+                      className="account-sort-row relative flex h-[60px] w-full select-none items-center gap-2 whitespace-nowrap text-left text-sm text-[var(--text)]"
+                      onContextMenu={(e) => e.preventDefault()}
+                      onPointerDown={(e) => {
+                        if (!e.isPrimary || e.button !== 0) return;
+                        cancelDrag.current?.();
+                        skipClick.current = false;
+                        if (edit.isPending || accounts.length < 2) return;
+                        cancelDrag.current = startAccountDrag(
+                          e.currentTarget, e.nativeEvent, i,
+                          () => { skipClick.current = true; },
+                          (to) => move(i, to),
+                        );
+                      }}
+                      onClick={(e) => {
+                        if (e.detail !== 0 && skipClick.current) return;
+                        sheet.open(a);
+                      }}
+                      onKeyDown={(e) => {
+                        if (!e.altKey || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+                        e.preventDefault();
+                        cancelDrag.current?.();
+                        if (!e.repeat) move(i, i + (e.key === "ArrowUp" ? -1 : 1));
+                      }}
                     >
-                      <Pencil size={14} aria-hidden />
+                      <span
+                        aria-hidden
+                        className="size-3 shrink-0 rounded-full"
+                        style={{ backgroundColor: accountColor(a, i) }}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1">
+                          <span className="min-w-0 truncate text-sm font-bold">{a.name}</span>
+                          {expense && <span className="shrink-0 rounded-md bg-[var(--clay-soft)] px-1 py-0.5 text-[10px] leading-3 text-[var(--clay)]">{income ? "支出" : "默认支出"}</span>}
+                          {income && <span className="shrink-0 rounded-md bg-[var(--accent-soft)] px-1 py-0.5 text-[10px] leading-3 text-[var(--accent)]">{expense ? "收入" : "默认收入"}</span>}
+                        </span>
+                        {(a.type || date) && <span className="mt-0.5 block truncate text-xs tabular-nums text-[var(--dim)]">
+                          {a.type}{a.type && date ? " · " : ""}
+                          {date && <time dateTime={a.openingDate ?? undefined}>{date}</time>}
+                        </span>}
+                      </span>
+                      <span className={`max-w-[44%] shrink-0 truncate text-right font-bold tabular-nums ${balance.length > 12 ? "text-[11px]" : "text-sm"}`}>
+                        {balance}
+                      </span>
+                      <Menu aria-hidden size={16} className="shrink-0 cursor-grab text-[var(--dim)] opacity-60" />
                     </button>
-                  </span>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
-          <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
-            顺序就是记账选账户和资产走势图例的顺序。删掉的账户余额不再计入总资产，历史流水还显示它的名字。
-          </p>
           <EditNote text={note} />
         </section>
       </div>
@@ -5934,6 +5970,7 @@ function CalendarPicker({
 // 选月弹窗：年份可切上/下一年，12 个月网格；有账单的月份带小圆点，
 // 当前选中月高亮，本月描边；点某月即选中并关闭，「回到本月」一步跳回。
 function MonthPicker({
+  expense = false,
   selectedMonth,
   currentMonth,
   monthsWithRecords,
@@ -5941,6 +5978,7 @@ function MonthPicker({
 }: {
   selectedMonth: string;
   currentMonth: string;
+  expense?: boolean;
   monthsWithRecords: Set<string>;
   onPick: (month: string) => void;
 }) {
@@ -5962,6 +6000,7 @@ function MonthPicker({
         <button
           type="button"
           aria-label="下一年"
+          disabled={expense && viewYear >= Number(currentMonth.slice(0, 4))}
           onClick={() => setViewYear((y) => y + 1)}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-alt)] text-[var(--dim)]"
         >
@@ -5982,10 +6021,11 @@ function MonthPicker({
             <button
               key={monthKey}
               type="button"
-              aria-label={`选择${viewYear}年${m}月记账${isCurrent ? "（本月）" : ""}${hasRecords ? "，有账单" : ""}`}
+              disabled={expense && monthKey > currentMonth}
+              aria-label={`选择${viewYear}年${m}月${expense ? "支出统计" : "记账"}${isCurrent ? "（本月）" : ""}${hasRecords ? "，有账单" : ""}`}
               aria-pressed={isSelected}
               onClick={() => onPick(monthKey)}
-              className={`relative flex h-14 items-center justify-center rounded-2xl text-[15px] ${
+              className={`relative flex ${expense ? "h-11" : "h-14"} items-center justify-center rounded-2xl text-[15px] disabled:opacity-30 ${
                 isSelected
                   ? "bg-[var(--accent)] font-semibold text-white"
                   : isCurrent
@@ -6572,48 +6612,36 @@ function layoutTreemap(
   return blocks;
 }
 
-// Period data for 统计： range, total and per-category sums for one
-// 周/月/年 period, for one record type （支出 or 收入）. Shared by the
-// 支出 card (treemap), the 二级页「分类占比」 (share bars) and the
-// simplified 收入 card (total only), so they always agree on the
-// period the user picked.
-function statsPeriodData(
-  snapshot: Snapshot,
-  period: StatsPeriod,
-  type: "支出" | "收入",
-) {
-  const today = todayShanghai();
-  const records = (snapshot.records ?? []).filter((r) => r.type === type);
+function expenseRange(period: StatsPeriod, today: string, selected?: string) {
+  const monday = addDays(today, -((new Date(dateToUtcMs(today)).getUTCDay() + 6) % 7));
+  const current = period === "week" ? monday : period === "month" ? today.slice(0, 7) + "-01" : today.slice(0, 4) + "-01-01";
+  const start = selected ?? current;
+  const end = period === "week" ? addDays(start, 6)
+    : period === "month" ? addDays(monthKeyAdd(start.slice(0, 7), 1) + "-01", -1)
+    : start.slice(0, 4) + "-12-31";
+  const isCurrent = start === current;
+  const elapsedDays = (dateToUtcMs(isCurrent ? today : end) - dateToUtcMs(start)) / 86400000 + 1;
+  const unit = { week: "周", month: "月", year: "年" }[period];
+  const prefix = isCurrent ? "本" + unit + " · " : "";
+  const year = start.slice(0, 4);
+  const label = prefix + (period === "week" ? weekDates(start)
+    : period === "month" ? year + "年" + Number(start.slice(5, 7)) + "月" : year + "年");
+  return { period, start, end, current, isCurrent, label, elapsedDays, emptyText: "该时段暂无支出记录" };
+}
 
-  // Period range (inclusive) + how many days of it have elapsed, so 日均
-  // divides by days so far, not the whole unfinished period.
-  const dow = (new Date(dateToUtcMs(today)).getUTCDay() + 6) % 7; // Mon=0
-  const range =
-    period === "week"
-      ? {
-          start: addDays(today, -dow),
-          end: addDays(today, 6 - dow),
-          elapsedDays: dow + 1,
-          label: `本周 · ${Number(addDays(today, -dow).slice(5, 7))}月${Number(addDays(today, -dow).slice(8, 10))}日–${Number(addDays(today, 6 - dow).slice(5, 7))}月${Number(addDays(today, 6 - dow).slice(8, 10))}日`,
-          emptyText: `这周还没有${type}记录`,
-        }
-      : period === "month"
-        ? {
-            start: `${today.slice(0, 7)}-01`,
-            end: `${today.slice(0, 7)}-31`,
-            elapsedDays: Number(today.slice(8, 10)),
-            label: `本月 · ${today.slice(0, 4)}年${Number(today.slice(5, 7))}月`,
-            emptyText: `这个月还没有${type}记录`,
-          }
-        : {
-            start: `${today.slice(0, 4)}-01-01`,
-            end: `${today.slice(0, 4)}-12-31`,
-            elapsedDays:
-              Math.round((dateToUtcMs(today) - dateToUtcMs(`${today.slice(0, 4)}-01-01`)) / 86400000) + 1,
-            label: `本年 · ${today.slice(0, 4)}年`,
-            emptyText: `今年还没有${type}记录`,
-          };
-  const inPeriod = records.filter((r) => r.date >= range.start && r.date <= range.end);
+function weekDates(start: string) {
+  const end = addDays(start, 6);
+  const md = (date: string) => Number(date.slice(5, 7)) + "月" + Number(date.slice(8)) + "日";
+  const endYear = end.slice(0, 4) === start.slice(0, 4) ? "" : end.slice(0, 4) + "年";
+  return start.slice(0, 4) + "年" + md(start) + "–" + endYear + md(end);
+}
+
+type ExpenseRange = ReturnType<typeof expenseRange>;
+
+function expensePeriodData(snapshot: Snapshot, range: ExpenseRange) {
+  const today = todayShanghai();
+  const expenses = (snapshot.records ?? []).filter((r) => r.type === "支出" && r.date <= today);
+  const inPeriod = expenses.filter((r) => r.date >= range.start && r.date <= range.end);
   const total = Math.round(inPeriod.reduce((s, r) => s + r.amount, 0) * 100) / 100;
   const byCategory = new Map<string, number>();
   for (const r of inPeriod) {
@@ -6622,14 +6650,184 @@ function statsPeriodData(
   const categories = [...byCategory.entries()]
     .map(([name, amount]) => ({ name, amount: Math.round(amount * 100) / 100 }))
     .sort((a, b) => b.amount - a.amount);
-  return { today, records, range, inPeriod, total, categories };
+  return { today, expenses, inPeriod, total, categories };
 }
 
-// 支出-flavoured view of statsPeriodData, keeping the `expenses` name
-// the 支出 card and the 二级页「分类占比」 already use.
-function expensePeriodData(snapshot: Snapshot, period: StatsPeriod) {
-  const data = statsPeriodData(snapshot, period, "支出");
-  return { ...data, expenses: data.records };
+function StatsTimeButton({ label, expanded, onClick }: {
+  label: string;
+  expanded: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-haspopup="true"
+      aria-expanded={expanded}
+      onClick={onClick}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface-alt)] text-[var(--dim)] focus-visible:outline-2"
+    >
+      <ChevronDown
+        size={16}
+        aria-hidden
+        className={`transition-transform duration-300 ${expanded ? "rotate-180" : ""}`}
+      />
+    </button>
+  );
+}
+
+function ExpenseTimePicker({ range, today, expenses, onPick }: {
+  range: ExpenseRange;
+  today: string;
+  expenses: RecordItem[];
+  onPick: (start: string) => void;
+}) {
+  const picker = useBubble();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!picker.expanded) return;
+    const outside = (event: PointerEvent) => {
+      if (!ref.current?.contains(event.target as Node)) picker.close();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") picker.close();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [picker.expanded, picker.close]);
+
+  const pick = (start: string) => {
+    onPick(start);
+    picker.close();
+  };
+  const week = range.period === "week";
+  const year = Number(today.slice(0, 4));
+  const earliest = expenses.reduce((first, r) => r.date < first ? r.date : first, today);
+  const count = week
+    ? Math.max(6, Math.ceil((dateToUtcMs(range.current) - dateToUtcMs(earliest)) / 604800000) + 1)
+    : Math.max(5, year - Number(earliest.slice(0, 4)) + 1);
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <StatsTimeButton
+        label={`选择支出统计时间，当前${range.label}`}
+        expanded={picker.expanded}
+        onClick={picker.toggle}
+      />
+      {picker.mounted && (
+        <div
+          role="group"
+          aria-label="选择支出统计时间"
+          aria-hidden={picker.closing}
+          className={`${picker.closing ? "popover-closing pointer-events-none" : "popover-in"} absolute right-0 top-[calc(100%+8px)] z-40 w-64 max-w-[calc(100vw-4.5rem)] rounded-2xl border border-white/70 bg-white/95 p-2 shadow-[0_16px_40px_rgba(43,38,32,0.18)] backdrop-blur-xl`}
+        >
+          <span aria-hidden className="absolute -top-[7px] right-[9px] size-3.5 rotate-45 border-l border-t border-white/70 bg-white/95" />
+          <div className="relative max-h-[min(16rem,45dvh)] overflow-y-auto overscroll-contain">
+            {range.period === "month" ? (
+              <MonthPicker
+                expense
+                selectedMonth={range.start.slice(0, 7)}
+                currentMonth={today.slice(0, 7)}
+                monthsWithRecords={new Set(expenses.map((r) => r.date.slice(0, 7)))}
+                onPick={(month) => pick(month + "-01")}
+              />
+            ) : Array.from({length: count}, (_, i) => {
+              const start = week ? addDays(range.current, -7 * i) : (year - i) + "-01-01";
+              const selected = start === range.start;
+              const label = week ? weekDates(start) : (year - i) + "年";
+              const hint = week ? ["本周", "上周"][i] : i === 0 ? "今年" : "";
+              return (
+                <button
+                  key={start}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => pick(start)}
+                  className={`flex min-h-10 w-full items-center justify-between gap-1 rounded-xl px-2 text-left ${week ? "text-xs max-[370px]:text-[11px]" : "text-sm"} ${selected ? "bg-[var(--surface-alt)] font-semibold text-[var(--clay)]" : "text-[var(--text)]"}`}
+                >
+                  <span className="whitespace-nowrap">{label}</span>
+                  {hint && <span className="ml-auto shrink-0 text-xs text-[var(--dim)] max-[370px]:hidden">{hint}</span>}
+                  {selected && <Check size={14} aria-hidden className="shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Measure the rendered font and icon sizes. The label never participates in
+// sizing the tile, including while the viewport changes or fonts load.
+function ExpenseTile({ block, total }: { block: TreemapBlock; total: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const { color, Icon } = categoryMeta(block.name, "支出");
+  const amount = fmt(block.amount);
+  const share = fmtPct(block.amount, total);
+
+  useLayoutEffect(() => {
+    const tile = ref.current!;
+    const layouts = Array.from(tile.children) as HTMLElement[];
+    const fit = () => {
+      const width = tile.clientWidth;
+      const height = tile.clientHeight;
+      const best = layouts.find((layout) =>
+        layout.offsetHeight <= height && layout.offsetWidth <= width &&
+        Array.from(layout.children).every((part) => part.getBoundingClientRect().width <= layout.getBoundingClientRect().width)
+      );
+      for (const layout of layouts) {
+        layout.style.visibility = layout === best ? "visible" : "hidden";
+      }
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(tile);
+    for (const layout of layouts) {
+      observer.observe(layout);
+      for (const part of Array.from(layout.children)) observer.observe(part);
+    }
+    fit();
+    return () => observer.disconnect();
+  }, [block.name, amount, share]);
+
+  return (
+    <span
+      ref={ref}
+      aria-hidden
+      className="absolute flex items-center justify-center overflow-hidden whitespace-nowrap rounded-xl text-[var(--text)]"
+      style={{
+        left: `calc(${block.x}% + 2px)`,
+        top: `calc(${(block.y / 68) * 100}% + 2px)`,
+        width: `calc(${block.w}% - 4px)`,
+        height: `calc(${(block.h / 68) * 100}% - 4px)`,
+        backgroundColor: `${color}30`,
+        border: `1px solid ${color}59`,
+      }}
+    >
+      <span className="invisible absolute left-0 flex w-max flex-col px-2.5 py-1.5">
+        <span className="flex items-center gap-1 text-[14px] font-medium">
+          <Icon size={15} style={{ color }} />{block.name}
+        </span>
+        <span className="mt-0.5 font-[family-name:var(--font-ledger)] text-[16px] font-semibold">{amount}</span>
+        <span className="text-[11px] text-[var(--dim)]">{share}</span>
+      </span>
+      {/* Compact rows can stack, but no individual label may wrap.
+          Drop amount, then name, then percentage, then the icon. */}
+      {[4, 3, 2, 1, 0].map((count) => (
+        <span
+          key={count}
+          className="invisible absolute flex w-max max-w-full flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-center leading-tight [&>*]:shrink-0"
+        >
+          <Icon size={count ? 12 : 9} style={{ color }} />
+          {count >= 3 && <span className="text-[12px] font-medium leading-tight">{block.name}</span>}
+          {count >= 4 && <span className="font-[family-name:var(--font-ledger)] text-[13px] font-semibold leading-tight">{amount}</span>}
+          {count >= 2 && <span className="text-[11px] leading-tight text-[var(--dim)]">{share}</span>}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function ExpenseStatsSection({
@@ -6638,12 +6836,14 @@ function ExpenseStatsSection({
 }: {
   snapshot: Snapshot;
   // 点树状图进二级页「分类占比」，带上当前周/月/年。
-  onOpenCategoryShare: (period: StatsPeriod) => void;
+  onOpenCategoryShare: (range: ExpenseRange) => void;
 }) {
   const [period, setPeriod] = useState<StatsPeriod>("month");
   const [pickedBar, setPickedBar] = useState<string | null>(null);
-  const { today, expenses, range, inPeriod, total, categories } =
-    expensePeriodData(snapshot, period);
+  const [starts, setStarts] = useState<Partial<Record<StatsPeriod, string>>>({});
+  const range = expenseRange(period, todayShanghai(), starts[period]);
+  const { today, expenses, inPeriod, total, categories } = expensePeriodData(snapshot, range);
+  const anchor = range.start.slice(0, 7);
   const dailyAvg = range.elapsedDays > 0 ? total / range.elapsedDays : 0;
   const biggest = inPeriod.reduce<RecordItem | null>(
     (best, r) => (best === null || r.amount > best.amount ? r : best),
@@ -6672,7 +6872,7 @@ function ExpenseStatsSection({
         })
       : period === "month"
         ? Array.from({ length: 6 }, (_, i) => {
-            const month = monthKeyAdd(today.slice(0, 7), i - 5);
+            const month = monthKeyAdd(anchor, i - 5);
             const amount = expenses
               .filter((r) => r.date.startsWith(month))
               .reduce((s, r) => s + r.amount, 0);
@@ -6681,26 +6881,29 @@ function ExpenseStatsSection({
               label: `${Number(month.slice(5, 7))}月`,
               detail: `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`,
               amount: Math.round(amount * 100) / 100,
-              current: month === today.slice(0, 7),
+              current: month === anchor,
             };
           })
         : Array.from({ length: 12 }, (_, i) => {
-            const month = `${today.slice(0, 4)}-${String(i + 1).padStart(2, "0")}`;
+            const month = `${anchor.slice(0, 4)}-${String(i + 1).padStart(2, "0")}`;
             const amount = expenses
               .filter((r) => r.date.startsWith(month))
               .reduce((s, r) => s + r.amount, 0);
             return {
               key: month,
               label: `${i + 1}月`,
-              detail: `${today.slice(0, 4)}年${i + 1}月`,
+              detail: `${anchor.slice(0, 4)}年${i + 1}月`,
               amount: Math.round(amount * 100) / 100,
               current: month === today.slice(0, 7),
             };
           });
   const barMax = Math.max(...bars.map((b) => b.amount), 0);
-  const picked = bars.find((b) => b.key === pickedBar) ?? bars.find((b) => b.current) ?? bars[0];
+  const picked = bars.find((b) => b.key === pickedBar) ?? bars.find((b) => b.current)
+    ?? bars.find((b) => b.amount === barMax);
   const barTitle =
-    period === "week" ? "本周每天支出" : period === "month" ? "近 6 个月支出" : "今年每月支出";
+    period === "week" ? (range.isCurrent ? "本周每天支出" : "该周每天支出")
+    : period === "month" ? "近 6 个月支出"
+    : range.isCurrent ? "今年每月支出" : anchor.slice(0, 4) + "年每月支出";
   const showBarValues = period !== "year";
 
   const periodOptions: { id: StatsPeriod; label: string; aria: string }[] = [
@@ -6712,7 +6915,7 @@ function ExpenseStatsSection({
   return (
     <section
       aria-label="支出统计"
-      className="glass card-press flex min-h-0 flex-1 flex-col rounded-[var(--radius)] px-5 py-4"
+      className="glass card-press flex min-h-min flex-1 flex-col rounded-[var(--radius)] px-5 py-4 max-[370px]:px-3"
     >
       <div className="flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-1.5 font-[family-name:var(--font-ledger)] text-lg font-semibold text-[var(--text)]">
@@ -6722,7 +6925,7 @@ function ExpenseStatsSection({
         <div
           role="group"
           aria-label="支出统计周期"
-          className="flex shrink-0 rounded-full bg-[var(--surface-alt)] p-1"
+          className="ml-auto flex shrink-0 rounded-full bg-[var(--surface-alt)] p-1"
         >
           {periodOptions.map((opt) => (
             <button
@@ -6744,6 +6947,16 @@ function ExpenseStatsSection({
             </button>
           ))}
         </div>
+        <ExpenseTimePicker
+          key={period}
+          range={range}
+          today={today}
+          expenses={expenses}
+          onPick={(start) => {
+            setStarts((old) => ({ ...old, [period]: start === range.current ? undefined : start }));
+            setPickedBar(null);
+          }}
+        />
       </div>
       <p className="mt-1 text-xs text-[var(--dim)]">{range.label}</p>
 
@@ -6763,12 +6976,12 @@ function ExpenseStatsSection({
               <AnimatedMoney value={total} />
             </span>
             <span className="pb-0.5 text-sm text-[var(--dim)]">
-              {period === "week" ? "本周" : period === "month" ? "本月" : "本年"}共 {inPeriod.length} 笔
+              {range.isCurrent ? { week: "本周", month: "本月", year: "本年" }[period] : ""}共 {inPeriod.length} 笔
             </span>
           </div>
 
-          <div className="mt-3 grid shrink-0 grid-cols-3 gap-2.5">
-            <div className="rounded-xl bg-[var(--surface-alt)] px-3 py-2">
+          <div className="mt-3 grid shrink-0 grid-cols-3 gap-2.5 max-[370px]:gap-1">
+            <div className="rounded-xl bg-[var(--surface-alt)] px-3 py-2 max-[370px]:px-1.5">
               <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
                 <CalendarDays size={13} aria-hidden />
                 日均支出
@@ -6776,9 +6989,9 @@ function ExpenseStatsSection({
               <div className="mt-1 font-[family-name:var(--font-ledger)] text-base font-semibold text-[var(--text)]">
                 <AnimatedMoney value={Math.round(dailyAvg * 100) / 100} />
               </div>
-              <div className="mt-0.5 text-[10px] text-[var(--dim)]">按已过 {range.elapsedDays} 天算</div>
+              <div className="mt-0.5 text-[10px] text-[var(--dim)]">按{range.isCurrent ? "已过" : ""} {range.elapsedDays} 天算</div>
             </div>
-            <div className="rounded-xl bg-[var(--surface-alt)] px-3 py-2">
+            <div className="rounded-xl bg-[var(--surface-alt)] px-3 py-2 max-[370px]:px-1.5">
               <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
                 <ReceiptText size={13} aria-hidden />
                 最大一笔
@@ -6792,7 +7005,7 @@ function ExpenseStatsSection({
                   : "还没有"}
               </div>
             </div>
-            <div className="rounded-xl bg-[var(--surface-alt)] px-3 py-2">
+            <div className="rounded-xl bg-[var(--surface-alt)] px-3 py-2 max-[370px]:px-1.5">
               <div className="flex items-center gap-1 text-[11px] text-[var(--dim)]">
                 <Crown size={13} aria-hidden />
                 花得最多
@@ -6817,8 +7030,9 @@ function ExpenseStatsSection({
               <button
                 type="button"
                 aria-label="分类树状图，查看分类占比条"
-                onClick={() => onOpenCategoryShare(period)}
-                className="mt-3 flex min-h-0 w-full flex-1 flex-col text-left"
+                aria-describedby="expense-share-map"
+                onClick={() => onOpenCategoryShare(range)}
+                className="mt-3 flex min-h-32 w-full flex-1 flex-col text-left"
               >
                 <span className="flex shrink-0 items-center justify-between gap-3">
                   <span className="text-sm font-medium text-[var(--text)]">分类树状图</span>
@@ -6828,97 +7042,26 @@ function ExpenseStatsSection({
                   </span>
                 </span>
                 <span
+                  id="expense-share-map"
                   role="img"
                   aria-label={`分类占比树状图：${categories
                     .map((c) => `${c.name} ${fmt(c.amount)}，占 ${fmtPct(c.amount, total)}`)
                     .join("；")}`}
                   className="relative mt-1.5 block min-h-24 w-full flex-1"
                 >
-              {blocks.map((block) => {
-                const meta = categoryMeta(block.name, "支出");
-                const Icon = meta.Icon;
-                const roomy = block.w >= 24 && block.h >= 20;
-                const tiny = block.w < 18 || block.h < 22;
-                return (
-                  <div
-                    key={block.name}
-                    className="absolute overflow-hidden rounded-xl transition-all duration-500 ease-out"
-                    style={{
-                      left: `calc(${block.x}% + 2px)`,
-                      top: `calc(${(block.y / 68) * 100}% + 2px)`,
-                      width: `calc(${block.w}% - 4px)`,
-                      height: `calc(${(block.h / 68) * 100}% - 4px)`,
-                      backgroundColor: `${meta.color}30`,
-                      border: `1px solid ${meta.color}59`,
-                    }}
-                  >
-                    {block.w < 9 && block.h > 30 ? (
-                      // Very narrow tall sliver (e.g. a 5% category in
-                      // week view): label runs vertically so it still
-                      // names the block; exact figures are in the
-                      // 分类占比二级页.
-                      <div className="flex h-full items-center justify-center">
-                        <span
-                          className="whitespace-nowrap text-[11px] font-medium text-[var(--text)]"
-                          style={{ writingMode: "vertical-rl" }}
-                        >
-                          {block.name} {fmt(block.amount)} · {fmtPct(block.amount, total)}
-                        </span>
-                      </div>
-                    ) : block.w < 14 ? (
-                      // Narrow block: name / amount / share stacked
-                      // without the icon, which would crowd out text.
-                      <div className="flex h-full flex-col items-center justify-center px-0.5 py-1 text-center">
-                        <div className="text-xs font-medium leading-tight text-[var(--text)]">
-                          {block.name}
-                        </div>
-                        <div className="mt-0.5 font-[family-name:var(--font-ledger)] text-[11px] font-semibold leading-tight text-[var(--text)]">
-                          {fmt(block.amount)}
-                        </div>
-                        <div className="text-[11px] leading-tight text-[var(--dim)]">
-                          {fmtPct(block.amount, total)}
-                        </div>
-                      </div>
-                    ) : (
-                      <div
-                        className={`flex h-full flex-col justify-center py-1.5 ${
-                          roomy ? "px-2.5" : "px-1.5"
-                        }`}
-                      >
-                        <div
-                          className="flex items-center gap-1 truncate font-medium text-[var(--text)]"
-                          style={{ fontSize: roomy ? 14 : 12 }}
-                        >
-                          <Icon size={roomy ? 15 : 12} aria-hidden style={{ color: meta.color }} className="shrink-0" />
-                          <span className="truncate">{block.name}</span>
-                        </div>
-                        {!tiny ? (
-                          <div
-                            className="mt-0.5 truncate font-[family-name:var(--font-ledger)] font-semibold text-[var(--text)]"
-                            style={{ fontSize: roomy ? 16 : 13 }}
-                          >
-                            {fmt(block.amount)}
-                          </div>
-                        ) : null}
-                        <div className="truncate text-[11px] text-[var(--dim)]">
-                          {tiny ? `${fmt(block.amount)} · ` : ""}
-                          {fmtPct(block.amount, total)}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-                })}
+                  {blocks.map((block) => (
+                    <ExpenseTile key={block.name} block={block} total={total} />
+                  ))}
                 </span>
               </button>
             </>
           )}
 
           <div className="mt-3 shrink-0 border-t border-[var(--border)] pt-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <h3 className="text-sm font-medium text-[var(--text)]">{barTitle}</h3>
+            <div className="flex items-baseline justify-between gap-1">
+              <h3 className="shrink-0 text-sm font-medium text-[var(--text)] max-[370px]:text-xs">{barTitle}</h3>
               {picked ? (
-                <span className="text-xs text-[var(--dim)]" aria-live="polite">
+                <span className="text-right text-xs text-[var(--dim)] max-[370px]:text-[11px]" aria-live="polite">
                   {picked.detail}支出{" "}
                   <span className="font-[family-name:var(--font-ledger)] font-semibold text-[var(--clay)]">
                     {fmt(picked.amount)}
@@ -6926,7 +7069,7 @@ function ExpenseStatsSection({
                 </span>
               ) : null}
             </div>
-            <div className="mt-2 flex h-24 items-end gap-1.5">
+            <div data-year-bars={period === "year" ? "" : undefined} className={`mt-2 flex h-24 items-end ${period === "year" ? "gap-0.5" : "gap-1.5"}`}>
               {bars.map((bar) => {
                 const heightPct = barMax > 0 ? (bar.amount / barMax) * 100 : 0;
                 const selected = picked?.key === bar.key;
@@ -6957,6 +7100,7 @@ function ExpenseStatsSection({
                       }}
                     />
                     <span
+                      data-bar-label=""
                       className={
                         bar.current
                           ? "text-[11px] font-semibold leading-tight text-[var(--clay)]"
@@ -7083,7 +7227,7 @@ function SalaryStatsCard({ snapshot }: { snapshot: Snapshot }) {
 
           {/* 12 根月柱：基本工资（绿）在下、考核奖（黄）在上堆叠，
               点月份在图下看拆分。 */}
-          <div className="mt-3 flex min-h-0 flex-1 items-end gap-1.5">
+          <div data-year-bars="" className="mt-3 flex min-h-0 flex-1 items-end gap-0.5">
             {Array.from({ length: 12 }, (_, i) => i + 1).map((mm) => {
               const monthKey = `${year}-${String(mm).padStart(2, "0")}`;
               const m = byMonth.get(mm);
@@ -7138,7 +7282,7 @@ function SalaryStatsCard({ snapshot }: { snapshot: Snapshot }) {
                       style={{ height: "1.5%", minHeight: 3 }}
                     />
                   )}
-                  <span
+                  <span data-bar-label=""
                     className={
                       isCurrent
                         ? "whitespace-nowrap text-[11px] font-semibold leading-tight text-[var(--accent)]"
@@ -7225,11 +7369,8 @@ function IncomeStatsSection({ snapshot }: { snapshot: Snapshot }) {
   // Year being browsed in the month grid (‹ 年份 › inside the bubble).
   const [pickerYear, setPickerYear] = useState<number | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
-  const { today, records: incomes } = statsPeriodData(
-    snapshot,
-    period,
-    "收入",
-  );
+  const today = todayShanghai();
+  const incomes = (snapshot.records ?? []).filter((r) => r.type === "收入");
 
   const dow = (new Date(dateToUtcMs(today)).getUTCDay() + 6) % 7; // Mon=0
   const currentWeekStart = addDays(today, -dow);
@@ -7433,11 +7574,9 @@ function IncomeStatsSection({ snapshot }: { snapshot: Snapshot }) {
         {/* 小箭头在标题行最右侧（卡片右上角）：点开在它正下方弹
             气泡框，按当前周/月/年模式选具体哪一周/哪一月/哪一年。 */}
         <div ref={pickerRef} className="relative shrink-0">
-          <button
-            type="button"
-            aria-label={`选择收入统计时间，当前${rangeLabel}`}
-            aria-haspopup="true"
-            aria-expanded={picker.expanded}
+          <StatsTimeButton
+            label={`选择收入统计时间，当前${rangeLabel}`}
+            expanded={picker.expanded}
             onClick={() => {
               if (!picker.expanded) {
                 setBubblePeriod(period);
@@ -7447,14 +7586,7 @@ function IncomeStatsSection({ snapshot }: { snapshot: Snapshot }) {
               }
               picker.toggle();
             }}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface-alt)] text-[var(--dim)]"
-          >
-            <ChevronDown
-              size={16}
-              aria-hidden
-              className={`transition-transform duration-300 ${picker.expanded ? "rotate-180" : ""}`}
-            />
-          </button>
+          />
           {picker.mounted ? (
             <div
               aria-label="选择收入统计时间"
@@ -7605,7 +7737,7 @@ function IncomeStatsSection({ snapshot }: { snapshot: Snapshot }) {
       <div className="mt-3 flex min-h-0 flex-1 flex-col border-t border-[var(--border)] pt-2.5">
         <div
           key={`${period}-${range.start}`}
-          className="mt-2 flex min-h-0 flex-1 items-end gap-1.5"
+          data-year-bars={period === "year" ? "" : undefined} className={`mt-2 flex min-h-0 flex-1 items-end ${period === "year" ? "gap-0.5" : "gap-1.5"}`}
         >
           {bars.map((bar, i) => {
             const heightPct = barMax > 0 ? (bar.amount / barMax) * 100 : 0;
@@ -7654,6 +7786,7 @@ function IncomeStatsSection({ snapshot }: { snapshot: Snapshot }) {
                   }}
                 />
                 <span
+                  data-bar-label=""
                   className={
                     bar.current
                       ? "whitespace-nowrap text-[11px] font-semibold leading-tight text-[var(--accent)]"
@@ -7688,7 +7821,7 @@ function StatsSection({
   onOpenCategoryShare,
 }: {
   snapshot: Snapshot;
-  onOpenCategoryShare: (period: StatsPeriod) => void;
+  onOpenCategoryShare: (range: ExpenseRange) => void;
 }) {
   const [mode, setMode] = useState<StatsMode>("expense");
   const modeOptions: {
@@ -7757,16 +7890,16 @@ function StatsSection({
 // and 统计 stays selected, 返回 goes back to the 统计 tab.
 function CategorySharePage({
   snapshot,
-  period,
+  range,
   closing,
   onBack,
 }: {
   snapshot: Snapshot;
-  period: StatsPeriod;
+  range: ExpenseRange;
   closing: boolean;
   onBack: () => void;
 }) {
-  const { range, inPeriod, total, categories } = expensePeriodData(snapshot, period);
+  const { inPeriod, total, categories } = expensePeriodData(snapshot, range);
   return (
     <SubPage
       title="分类占比"
@@ -7981,8 +8114,7 @@ export function App() {
     | null
   >(null);
   // 分类占比二级页跟随支出统计卡当前选的周/月/年，点树状图时带过来。
-  const [categorySharePeriod, setCategorySharePeriod] =
-    useState<StatsPeriod>("month");
+  const [categoryShareRange, setCategoryShareRange] = useState<ExpenseRange | null>(null);
   // 总览快捷按键「记账」：切到记账页的同时让它一打开就弹记一笔弹窗。
   const [pendingRecordSheet, setPendingRecordSheet] = useState(false);
   const [subClosing, setSubClosing] = useState(false);
@@ -8567,8 +8699,8 @@ export function App() {
                 <div className="page-fit flex flex-col">
                   <StatsSection
                     snapshot={snapshot}
-                    onOpenCategoryShare={(period) => {
-                      setCategorySharePeriod(period);
+                    onOpenCategoryShare={(range) => {
+                      setCategoryShareRange(range);
                       openSubPage("categoryShare");
                     }}
                   />
@@ -8695,10 +8827,10 @@ export function App() {
                 onBack={closeSubPage}
               />
             ) : null}
-            {subPage === "categoryShare" ? (
+            {subPage === "categoryShare" && categoryShareRange ? (
               <CategorySharePage
                 snapshot={snapshot}
-                period={categorySharePeriod}
+                range={categoryShareRange}
                 closing={subClosing}
                 onBack={closeSubPage}
               />

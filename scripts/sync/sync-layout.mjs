@@ -14,7 +14,7 @@ for(const [width,height] of [[320,568],[393,852]]){
  const email="synthetic-test-with-long-name@example.invalid";
  let reads=0,writes=0;
  await page.addInitScript(()=>{
-  window.androidBridge={};window.Capacitor={nativeCallback:()=>1,PluginHeaders:["SessionVault","App","AppUpdater"].map(name=>({name,methods:["load","save","clear","addListener","removeListener","getChannel"].map(name=>({name,rtype:"promise"}))})),nativePromise:async(_,m)=>m==="getChannel"?{version:"1.1.1.2-test",channel:"test"}:{}};
+  window.androidBridge={};window.Capacitor={nativeCallback:()=>1,PluginHeaders:["SessionVault","App","AppUpdater"].map(name=>({name,methods:["load","save","clear","addListener","removeListener","getChannel"].map(name=>({name,rtype:"promise"}))})),nativePromise:async(_,m)=>m==="getChannel"?{version:"1.1.1.3-test",channel:"test"}:{}};
  });
  await page.route("**/*",async route=>{
    const u=new URL(route.request().url());

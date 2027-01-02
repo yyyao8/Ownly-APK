@@ -58,7 +58,7 @@ async function boot(){
    if(method==="load")return {value:saved};
    if(method==="save")saved=args.value;
    if(method==="clear")saved=undefined;
-   if(method==="getChannel")return {version:"1.1.1.2-test",channel:"test"};
+   if(method==="getChannel")return {version:"1.1.1.3-test",channel:"test"};
    return {};
  }};
  const ctx=dom.getInternalVMContext();
