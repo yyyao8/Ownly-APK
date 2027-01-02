@@ -15,7 +15,7 @@ const wait=(ms=100)=>new Promise(r=>setTimeout(r,ms));
 const email="tester@example.invalid",owner=randomUUID(),ledger=randomUUID(),token=randomUUID();
 const code=String(Math.floor(Math.random()*1000000)).padStart(6,"0");
 const scenario=process.argv[2]||"current", legacy=scenario.startsWith("old");
-const installed=legacy?"1.1.0":"1.1.1";
+const installed=legacy?"1.1.1":"1.1.2";
 let checks=0, installs=0;
 w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
 w.HTMLDialogElement.prototype.close=function(){this.open=false};
@@ -48,7 +48,7 @@ w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:"OwnlyWidget",methods:["p
  }};
 const state={owner,ledger,site:"B"};
 const base="https://github.com/yyyao8/Ownly-APK/releases/download/";
-const tag=legacy||scenario==="current"?"v1.1.1":"v1.1.2";
+const tag=legacy||scenario==="current"?"v1.1.2":"v1.1.3";
 const name="Ownly-"+tag+"-core.ipa",url=base+"ios-"+tag+"/"+name;
 const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):
  {tag_name:"ios-"+tag,draft:false,prerelease:true,body:"本次更新 · 登录 <img>",assets:[{name,state:"uploaded",size:10,browser_download_url:url}]};
@@ -120,7 +120,7 @@ if(scenario!=="current"){
    await click("仅本地使用");assert.equal(checks,2);assert.ok(button("稍后"));
   }else{
    button("下载 IPA").click();button("下载 IPA").click();await wait(350);
-   assert.deepEqual(downloads,["1.1.2"]);assert.equal(installs,0);
+   assert.deepEqual(downloads,["1.1.3"]);assert.equal(installs,0);
    
   }
  }

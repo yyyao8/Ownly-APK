@@ -8,11 +8,14 @@ target.source_build_phase.add_file_reference(p.main_group.new_file('../Balance.s
 target.build_configurations.each do |cfg|
   cfg.build_settings.merge!({'PRODUCT_NAME'=>'Balance','PRODUCT_MODULE_NAME'=>'Balance','SWIFT_VERSION'=>'5.0','PRODUCT_BUNDLE_IDENTIFIER'=>'com.young.ownly.balance',
     'INFOPLIST_FILE'=>'../Balance.plist','APPLICATION_EXTENSION_API_ONLY'=>'YES','SKIP_INSTALL'=>'YES',
-    'TARGETED_DEVICE_FAMILY'=>'1,2','MARKETING_VERSION'=>'1.1.1','CURRENT_PROJECT_VERSION'=>'1',
+    'TARGETED_DEVICE_FAMILY'=>'1,2','MARKETING_VERSION'=>'1.1.2','CURRENT_PROJECT_VERSION'=>'2',
     'LD_RUNPATH_SEARCH_PATHS'=>'$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks'})
 end
 [app,target].each do |t|
   t.build_configurations.each{|cfg|cfg.build_settings['CODE_SIGN_ENTITLEMENTS']='../Shared.entitlements'}
+end
+app.build_configurations.each do |cfg|
+  cfg.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = '$(inherited) OWNLY_WIDGET'
 end
 app.add_dependency(target)
 embed = app.new_copy_files_build_phase('Embed App Extensions')

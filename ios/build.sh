@@ -12,6 +12,7 @@ if [[ "$mode" == prepare ]]; then
   done
   exit 0
 fi
+[[ "$mode" == core || "$mode" == simulator ]] || exit 2
 platform=iOS
 flags=(CODE_SIGNING_ALLOWED=NO)
 if [[ "$mode" == simulator ]]; then
@@ -21,21 +22,9 @@ fi
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -derivedDataPath "$derived" -destination "generic/platform=$platform" "${flags[@]}" build -quiet
 if [[ "$mode" != simulator ]];then
   app="$derived/Build/Products/Release-iphoneos/App.app"
-  if [[ "$mode" == widget ]]; then
-    test -s "$app/PlugIns/Balance.appex/Balance"
-    plutil -p "$app/PlugIns/Balance.appex/Info.plist"
-  else
-    test ! -d "$app/PlugIns/Balance.appex"
-  fi
-  plutil -p "$app/Info.plist" | grep -E 'CFBundle(Identifier|ShortVersionString|Version)'
-  test ! -f "$app/Probe.js"
+  test ! -d "$app/PlugIns"
   test -s "$app/public/index.html"
-  test ! -d "$app/_CodeSignature"
-  mkdir -p "$RUNNER_TEMP/$mode/Payload"
-  ditto "$app" "$RUNNER_TEMP/$mode/Payload/App.app"
-  ditto -c -k --keepParent --norsrc "$RUNNER_TEMP/$mode/Payload" "Ownly-v1.1.1-$mode.ipa"
-  unzip -tq "Ownly-v1.1.1-$mode.ipa"
-  sha256sum *.ipa
+  bash ios/sign-core.sh "$app"
   exit 0
 fi
 app="$derived/Build/Products/Release-iphonesimulator/App.app"
@@ -50,7 +39,7 @@ PYBOOT
 xcrun simctl install "$udid" "$app"
 id=com.young.ownly
 data=$(xcrun simctl get_app_container "$udid" "$id" data)
-for site in A B local;do
+for site in local A B reopen;do
   SIMCTL_CHILD_OWNLY_TEST=$site xcrun simctl launch --terminate-running-process "$udid" "$id"
   for _ in {1..70};do
     sleep 1

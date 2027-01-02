@@ -40,10 +40,10 @@ jobs:
         with:
           name: springboard
           path: gallery/
-  build:
+  core:
     if: "!contains(github.event.head_commit.message, '[gallery]')"
-    runs-on: macos-15-intel
-    timeout-minutes: 35
+    runs-on: macos-15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,32 +71,42 @@ jobs:
           for mode in current newer;do node --experimental-vm-modules "$RUNNER_TEMP/ui/ui.mjs" "$mode";done
           bun x cap sync ios
           bash ios/build.sh prepare
-      - name: Build unsigned iPhone core
+      - name: Build arm64 core, seal nested code and rehearse replacement signatures
         run: bash ios/build.sh core
-      - name: Build WidgetKit companion
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-structure
+          path: Ownly-v1.1.2-core.ipa
+          if-no-files-found: error
+  simulator:
+    if: "!contains(github.event.head_commit.message, '[gallery]')"
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - name: Verify core local entry, A/B mock routing, Keychain and cold restart
         run: |
-          gem install xcodeproj -v 1.27.0 --no-document --user-install
-          ruby ios/extension.rb
-          bash ios/build.sh widget
-          python3 ios/audit.py
-      - name: Simulator login, routing, read and quick entry
-        timeout-minutes: 14
-        run: bash ios/build.sh simulator
-      - name: Check WidgetKit gallery in SpringBoard
-        timeout-minutes: 6
-        continue-on-error: true
-        run: bash ios/gallery.sh
+          bun install --frozen-lockfile
+          bun run build
+          bun x cap sync ios
+          bash ios/build.sh prepare
+          bash ios/build.sh simulator
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: iphone
-          path: |
-            *.ipa
-            sim-*.png
-            gallery/
+          name: synthetic-core-ui
+          path: sim-*.png
           if-no-files-found: warn
   publish:
-    needs: build
+    needs: [core, simulator]
     if: contains(github.event.head_commit.message, '[ios-release]')
     runs-on: ubuntu-latest
     permissions:
@@ -107,30 +117,26 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: iphone
-      - name: Publish verified unsigned iOS builds only
+          name: signed-structure
+      - name: Publish core-only iOS prerelease and verify anonymous downloads
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api repos/$GITHUB_REPOSITORY/branches/ios --jq .commit.sha)" = "$GITHUB_SHA"
-          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.1.1
-          for kind in core widget;do
-            file=Ownly-v1.1.1-$kind.ipa
-            unzip -tq "$file"
-            unzip -Z1 "$file" > entries
-            grep -Fx Payload/App.app/App entries
-            if grep -E '(Probe.js|embedded.mobileprovision|App.app/_CodeSignature/)' entries;then exit 1;fi
-            if [[ "$kind" == widget ]];then grep -Fx Payload/App.app/PlugIns/Balance.appex/Balance entries;else ! grep -F '.appex/' entries || exit 1;fi
-          done
-          python3 ios/audit.py
-          sha256sum *.ipa > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          gh release create ios-v1.1.1 --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly iOS v1.1.1 · 自签预览' --notes-file ios/README.md *.ipa SHA256SUMS.txt
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/branches/ios" --jq .commit.sha)" = "$GITHUB_SHA"
+          test "$(gh api "$repo/releases/latest" --jq .tag_name)" = v1.1.1
+          file=Ownly-v1.1.2-core.ipa
+          python3 ios/audit.py "$file"
+          sha256sum "$file" > SHA256SUMS.txt
+          gh release create ios-v1.1.2 --target "$GITHUB_SHA" --prerelease --latest=false --title 'Ownly iOS v1.1.2 · 核心版自签包' --notes-file ios/README.md "$file" SHA256SUMS.txt
           mkdir public
           cd public
-          for file in Ownly-v1.1.1-{core,widget}.ipa; do
-            curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/ios-v1.1.1/$file" -o "$file"
+          for asset in "$file" SHA256SUMS.txt; do
+            curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/ios-v1.1.2/$asset" -o "$asset"
           done
           sha256sum -c ../SHA256SUMS.txt
-          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.1.1
+          cmp SHA256SUMS.txt ../SHA256SUMS.txt
+          python3 ../ios/audit.py "$file"
+          gh api "$repo/releases/tags/ios-v1.1.2" | jq -e '.prerelease and (.draft == false) and (.assets|length == 2)'
+          test "$(gh api "$repo/releases/latest" --jq .tag_name)" = v1.1.1

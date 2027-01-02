@@ -17,3 +17,8 @@ assert.throws(()=>ipa([r],"1.1.1",true));
 assert.throws(()=>officialUpdate(r,"1.0.0"));
 assert.equal(normalTest([r]),undefined);
 console.log("iOS package isolation, asset validation and version ordering passed");
+
+const coreOnly = [make("1.1.2"), make("1.1.1","widget"), make("1.1.1")];
+assert.equal(ipa(coreOnly,"1.1.1",false).next?.version,"1.1.2");
+assert.equal(ipa(coreOnly,"1.1.1",true).next,null);
+assert.equal(ipa(coreOnly,"1.1.2",false).next,null);

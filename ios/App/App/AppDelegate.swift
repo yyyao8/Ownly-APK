@@ -2,7 +2,9 @@ import UIKit
 import Capacitor
 import Security
 import Network
+#if OWNLY_WIDGET
 import WidgetKit
+#endif
 import BackgroundTasks
 import WebKit
 
@@ -104,12 +106,17 @@ class OwnlyService: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+#if OWNLY_WIDGET
 var hasWidget:Bool {Bundle.main.builtInPlugInsURL.map{FileManager.default.fileExists(atPath:$0.appendingPathComponent("Balance.appex").path)} ?? false}
 let groupName="group.com.young.ownly"
 var sharedDefaults:UserDefaults? {
     guard hasWidget,FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:groupName) != nil else{return nil}
     return UserDefaults(suiteName:groupName)
 }
+#else
+let hasWidget = false
+private var sharedDefaults: UserDefaults? { nil }
+#endif
 @objc(OwnlyWidget)
 class OwnlyWidget: CAPPlugin,CAPBridgedPlugin {
     let identifier="OwnlyWidget",jsName="OwnlyWidget"
@@ -123,14 +130,16 @@ class OwnlyWidget: CAPPlugin,CAPBridgedPlugin {
     }
     @objc func pending(_ call:CAPPluginCall){call.resolve(["rows":[]])}
     @objc func preview(_ call:CAPPluginCall){call.resolve(["images":[]])}
-    @objc func info(_ call:CAPPluginCall){call.resolve(["widget":hasWidget,"shared":sharedDefaults != nil,"version":Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.1"])}
+    @objc func info(_ call:CAPPluginCall){call.resolve(["widget":hasWidget,"shared":sharedDefaults != nil,"version":Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.2"])}
     @objc func publish(_ call:CAPPluginCall){
+        #if OWNLY_WIDGET
         if let d=sharedDefaults {
             if call.getString("scope") != "locked",let n=call.getObject("summary")?["balance"] as? NSNumber {
                 d.set(n.doubleValue,forKey:"balance")
             } else {d.removeObject(forKey:"balance")}
             WidgetCenter.shared.reloadTimelines(ofKind:"OwnlyBalance")
         }
+        #endif
         if let dates=call.getArray("dates",String.self){Plan.save(dates)}
         call.resolve()
     }

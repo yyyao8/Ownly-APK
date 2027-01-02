@@ -2,7 +2,7 @@
 (async()=>{
  const site=window.probeSite,report=t=>window.webkit.messageHandlers.report.postMessage(site+" "+t);
  const delay=n=>new Promise(r=>setTimeout(r,n));
- const wait=async(fn,key)=>{for(let i=0;i<120;i++){const el=fn();if(el)return el;await delay(100)}throw Error(key)};
+ const wait=async(fn,key)=>{for(let i=0;i<250;i++){const el=fn();if(el)return el;await delay(100)}throw Error(key)};
  const click=async name=>{(await wait(()=>[...document.querySelectorAll('button')].find(b=>!b.disabled&&(b.textContent.trim()===name||b.getAttribute("aria-label")?.startsWith(name))),name)).click();await delay(500)};
  window.fetch=async()=>new Response("[]");
  try{
@@ -10,9 +10,30 @@
   await wait(()=>document.querySelector('#auth-email'),"login");
   if(location.protocol!=="capacitor:"||location.hostname!=="localhost")throw Error("origin");
   if(!crypto.subtle)throw Error("digest");
-  if(site==="local"){
+  const info=await window.Capacitor.nativePromise("OwnlyWidget","info",{});
+  if(info.widget||info.shared||info.version!=="1.1.2")throw Error("wrong core variant");
+  if(site==="local"||site==="reopen"){
+    const set=async(label,value)=>{
+      const el=await wait(()=>document.querySelector('input[aria-label="'+label+'"]'),label);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,value);
+      el.dispatchEvent(new Event("input",{bubbles:true}));await delay(180);
+    };
+    const visible=t=>wait(()=>document.body.innerText.includes(t),t);
     await click("仅本地使用");await wait(()=>document.querySelector("header h1"),"overview");
-    await delay(800);report("ready");await wait(()=>document.body.innerText.includes("记上这一笔"),"record");report("passed widget link");return;
+    await click("打开账户栏目");
+    if(site==="local"){
+      await click("新增账户");
+      await set("账户名字","CoreDemo");await set("起始余额（元）","100");
+      await click("加这个账户");
+      await visible("CoreDemo");await delay(900);
+      report("ready");await visible("记上这一笔");
+      await set("金额（元）","12.34");await click("记上这一笔");
+      await visible("12.34");await delay(600);await click("打开账户栏目");
+    }
+    await visible("CoreDemo");await visible("87.66");
+    if(["123.00","456.00"].some(t=>document.body.innerText.includes(t)))throw Error("mixed books");
+    await click("打开记账栏目");await visible("12.34");
+    report("passed core "+(site==="local"?"quick entry":"cold restart")+" 100 - 12.34 = 87.66");return;
   }
   for(const [id,v] of [["email",site+"@example.invalid"],["password",crypto.randomUUID()]]){
    const el=document.querySelector("#auth-"+id);el.value=v;el.dispatchEvent(new Event("input",{bubbles:true}));
