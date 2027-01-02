@@ -335,23 +335,23 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
         }}/>
       </div>
     </section>
-    <section ref={info} className={panel+" scroll-mt-20"} aria-label="账本信息">
+    <section ref={info} className={panel+" !space-y-2 scroll-mt-[calc(env(safe-area-inset-top)+0.5rem)]"} aria-label="账本信息">
       <div className="flex flex-wrap items-center justify-between gap-1">
         <h2 className={title}>账本信息</h2>
         <div className="ml-auto text-right text-xs text-[var(--dim)]">最近同步时间<span className="block tabular-nums text-[var(--text)]">{syncTime(view.last,view.known)}</span></div>
       </div>
-      <div className="flex items-center gap-2"><UserRound size={16}/>当前账号<span className="ml-auto min-w-0 break-all text-right">{session.email}</span></div>
+      <div className="flex items-center gap-2"><span className="flex shrink-0 items-center gap-1"><UserRound size={16}/>当前账号</span><span className="ml-auto min-w-0 break-all text-right text-xs">{session.email}</span></div>
       <table className="w-full table-fixed text-center font-[family-name:var(--font-ledger)] text-[13px]">
         <thead><tr className="border-y border-[var(--border)]"><th className="w-[28%]"/><th className="py-2">本机账本</th><th>云端账本</th></tr></thead>
         <tbody>{["账户数","流水数","数据行数","账户总余额"].map((label,i)=><tr key={label} className="border-b border-[var(--border)] last:border-0">
-          <th className="py-1.5 text-left font-normal text-[var(--dim)]">{label}</th><td className="break-all">{local?.[i]??"未读取"}</td>
+          <th className="py-1 text-left font-normal text-[var(--dim)]">{label}</th><td className="break-all">{local?.[i]??"未读取"}</td>
           <td className="break-all">{cloud?.[i]??(failed?"核对失败":checked?"暂无账本":"未核对")}</td>
         </tr>)}</tbody>
       </table>
       <p className={dim}>{checked?"本次云端核对结果":cloud?"上次成功同步的云端数据，当前状态未核对。":"尚无已确认的云端统计。"}
         {offline?" 离线时不能上传或下载，请先联网验证。":""}</p>
       <div className="space-y-2">
-        {(["upload","download"] as const).map(key=><button key={key} className={secondary}
+        {(["upload","download"] as const).map(key=><button key={key} className={secondary+" !py-2.5"}
           disabled={busy||offline} onClick={()=>inspect(undefined,key)}>{labels[key]}</button>)}
       </div>
     </section>
@@ -362,7 +362,7 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
       <p className={dim}>可核对当前和最近两份历史。下载前会备份本机账号账本，恢复历史后需手动上传。</p>
       <button className={primary} disabled={busy||offline} onClick={()=>inspect()}>查看云端备份</button>
     </section>}
-    {review&&!review.backup&&!offline&&<div ref={result} className={panel+" scroll-mb-28"}>
+    {review&&!review.backup&&!offline&&<div ref={result} className={panel+" scroll-mb-[calc(var(--tab-nav-height,6rem)+1rem)]"}>
       {!backups&&review.cloud.head>0&&pristine(review.state)&&<p className={dim}>云端已有数据，无法迁移原本地账本。请先对账，可选择下载。</p>}
       {!review.backup&&<p>{!review.cloud.head?"云端暂无账本":(review.cloud.revision===review.cloud.head?"云端当前":"云端历史")+" · 可恢复 · "+(review.cloud.saved?dateLabel(review.cloud.saved):"时间未知")}<br/>{summary(review.cloud.book)}</p>}
       {(review.cloud.head!==review.state.base||(review.cloud.head===review.cloud.revision&&review.cloud.hash!==review.state.synced))&&<p className="text-[var(--clay)]">云端与本机基准不同，请核对后选择保留哪份。不会自动合并。</p>}
