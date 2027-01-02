@@ -79,7 +79,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.0.11";
+const APP_VERSION = "1.1.1.1";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];

@@ -32,7 +32,7 @@ async function launch(dir,stage){
  w.androidBridge={};
  w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:"SessionVault",methods:[{name:"load",rtype:"promise"}]},
  {name:"App",methods:[{name:"addListener"},{name:"removeListener",rtype:"promise"}]},{name:"AppUpdater",methods:[{name:"getChannel",rtype:"promise"}]}],
- nativePromise:async(_,method)=>method==="getChannel"?{version:stage===2?"1.1.0.10-test":"1.1.0.11-test",channel:"test"}:{}};
+ nativePromise:async(_,method)=>method==="getChannel"?{version:stage===2?"1.1.0.10-test":"1.1.1.1-test",channel:"test"}:{}};
  const path=dir+"/assets/",ctx=dom.getInternalVMContext();
  const mod=new vm.SourceTextModule(readFileSync(path+readdirSync(path).find(n=>/^index-.*js$/.test(n)),"utf8"),{context:ctx});
  await mod.link(()=>{});await mod.evaluate();

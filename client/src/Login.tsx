@@ -171,6 +171,7 @@ export function Login({enter,local}:{enter:(session:Session,ready:QueryClient)=>
               {mode==="login"&&<label className="flex items-center gap-2 text-sm text-[var(--dim)]">
                 <input id="remember" type="checkbox" className="h-4 w-4 accent-[var(--accent)]" disabled={busy}/>记住登录
               </label>}
+              {mode==="login"&&<p className="text-xs leading-relaxed text-[var(--dim)]">勾选后自动进入账本。不勾选时，下次需输入密码，可在本机离线验证。退出账号会清除登录记忆。</p>}
               {mode==="signup" && <PasswordField id="auth-repeat" busy={busy} signup label="确认密码"/>}
               <button type="submit" className={primary} disabled={busy || (mode==="signup" && seconds>0)}>
                 {mode==="login"?"登录":seconds ? seconds+" 秒后重试":"发送验证码"}

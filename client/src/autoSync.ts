@@ -160,7 +160,10 @@ export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem
       globalThis.document?.addEventListener("visibilitychange",foreground);
       return raw.read().then(s=>{if(live){accept(s);schedule()}},()=>update({status:"同步失败"}));
     },
-    resume:schedule,
+    resume(){
+      if(latest&&view.status==="网络失败"&&session.connection?.mode()==="online")accept(latest);
+      schedule();
+    },
   };
 }
 export type Engine=ReturnType<typeof syncEngine>;

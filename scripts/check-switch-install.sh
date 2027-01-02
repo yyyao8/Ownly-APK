@@ -58,10 +58,10 @@ ledger(){
 sleep 15
 ledger seed
 for round in 1 2; do
-  install Ownly-v1.1.0.11-test.apk 26 1.1.0.11-test
+  install Ownly-v1.1.1.1-test.apk 26 1.1.1.1-test
   install Ownly-local-v1.1.0.10-test.apk 26 1.1.0.10-test
 done
-install Ownly-v1.1.0.11-test.apk 26 1.1.0.11-test
+install Ownly-v1.1.1.1-test.apk 26 1.1.1.1-test
 ledger verify
 echo "Repeated same-code installs passed on Android 15"
 

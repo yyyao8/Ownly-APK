@@ -14,7 +14,7 @@ Object.assign(w,{indexedDB,TextEncoder,TextDecoder,ResizeObserver:class {observe
 const wait=(ms=100)=>new Promise(r=>setTimeout(r,ms));
 const email="tester@example.invalid",owner=randomUUID(),ledger=randomUUID(),token=randomUUID();
 const code=String(Math.floor(Math.random()*1000000)).padStart(6,"0");
-const installed=rollback?"1.1.0.10-test":"1.1.0.11-test";
+const installed=rollback?"1.1.0.10-test":"1.1.1.1-test";
 let routeDown=false,invalidOwner=false,offline=false,saved,refresh=randomUUID();const downloads=[];
 let trace=false,manualFailure="";
 const stages=[];
@@ -35,10 +35,10 @@ w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:'SessionVault',methods:['
  }};
 const state={owner,ledger,site:"B"};
 const base="https://github.com/yyyao8/Ownly-APK/releases/download/";
-const pair="rollback-v1.1.0.11-prev1.1.0.10-r1-c26";
+const pair="rollback-v1.1.1.1-prev1.1.0.10-r1-c26";
 const release=(tag,name)=>({tag_name:tag,prerelease:true,assets:[{name,state:"uploaded",size:10,browser_download_url:base+tag+"/"+name}]});
 const feed=process.env.FEED?JSON.parse(readFileSync(process.env.FEED,"utf8")):[release(pair,"Ownly-local-v1.1.0.10-test.apk"),
- release("v1.1.0.11-test","Ownly-v1.1.0.11-test.apk"),release("v1.1.0.10-test","Ownly-v1.1.0.10-test.apk")];
+ release("v1.1.1.1-test","Ownly-v1.1.1.1-test.apk"),release("v1.1.0.10-test","Ownly-v1.1.0.10-test.apk")];
 let writes=0,bad=0,reads=0,version;
 const response=data=>new Response(JSON.stringify(data));
 w.fetch=async(url,opts)=>{
@@ -142,7 +142,7 @@ if(!rollback){
  await click("核对原本地账本并迁移");assert.equal(writes,0);
  const label="确认复制原本地账本到此账号并上传";
  assert.equal(button(label).disabled,true);set("[placeholder='输入当前邮箱确认上传']",email);
- await wait();await click(label);assert.equal(writes,1);
+ await wait();button(label).click();button(label)?.click();await wait(380);assert.equal(writes,1);
  assert.match(doc.body.textContent,/已核对云端账本/);
  await click("检查并同步");await click("从云端下载到本地");await click("确认从云端下载到本地");
  await click("返回我的");await wait(300);
@@ -202,14 +202,14 @@ if(!rollback){
 await click("打开我的栏目");if(!rollback){assert.equal(doc.querySelector("[data-mine] dd")?.textContent,"1");assert.ok(button("同步中心"));assert.ok(button("备份中心"));}await click("关于 Ownly");await click("检查更新");
 assert.ok(doc.body.textContent.includes("暂无安装包"));
 if(rollback){
- await click("下载最新版");assert.equal(downloads[0],base+"v1.1.0.11-test/Ownly-v1.1.0.11-test.apk");
+ await click("下载最新版");assert.equal(downloads[0],base+"v1.1.1.1-test/Ownly-v1.1.1.1-test.apk");
 }else{
  const target=[...doc.querySelectorAll("button")].find(b=>b.textContent.includes("本地回退包"));
  target.click();await wait();
  assert.equal(downloads[0],base+pair+"/Ownly-local-v1.1.0.10-test.apk");
- feed.unshift(release("v1.1.0.12-test","Ownly-v1.1.0.12-test.apk"));
+ feed.unshift(release("v1.1.1.2-test","Ownly-v1.1.1.2-test.apk"));
  await click("检查更新");await click("下载最新版");
- assert.equal(downloads[1],base+"v1.1.0.12-test/Ownly-v1.1.0.12-test.apk");
+ assert.equal(downloads[1],base+"v1.1.1.2-test/Ownly-v1.1.1.2-test.apk");
 }
 assert.equal(bad,0);
 console.log("Release UI passed",installed,rollback?"four-part update from rollback":"registration, manual copy, logout and rollback");

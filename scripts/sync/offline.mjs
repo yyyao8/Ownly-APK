@@ -9,7 +9,7 @@ const dir=process.env.BUNDLE_DIR||"client/dist",path=dir+"/assets/";
 const file=readdirSync(path).find(n=>/^index-.*js$/.test(n));
 const email="primary@example.invalid",pw=randomUUID(),identity={owner:randomUUID(),ledger:randomUUID(),site:"B"};
 const wait=(ms=150)=>new Promise(r=>setTimeout(r,ms));
-let saved,network=false,denied=false,routeDown=false,wrong=false,refresh=randomUUID(),token=randomUUID(),reads=0,pushes=0,head=0,version,drop=false;
+let wifi=false,saved,network=false,denied=false,routeDown=false,wrong=false,refresh=randomUUID(),token=randomUUID(),reads=0,pushes=0,head=0,version,drop=false;
 const reply=x=>new Response(JSON.stringify(x));
 async function fetchMock(url,options){
  if(String(url).startsWith("https://api.github.com/"))return reply([]);
@@ -52,12 +52,13 @@ async function boot(){
  Object.defineProperty(w,"crypto",{value:webcrypto});
  Object.assign(w,{indexedDB,TextEncoder,TextDecoder,fetch:fetchMock,ResizeObserver:class {observe(){} disconnect(){} unobserve(){}},
  matchMedia:()=>({matches:true,addEventListener(){},removeEventListener(){}}),scrollTo(){},androidBridge:{}});
- w.Capacitor={nativeCallback:()=>1,PluginHeaders:["SessionVault","App","AppUpdater"].map(name=>({name,methods:["load","save","clear","addListener","removeListener","getChannel"].map(name=>({name,rtype:"promise"}))})),
+ w.Capacitor={nativeCallback:()=>1,PluginHeaders:["SessionVault","App","AppUpdater","OwnlyWidget"].map(name=>({name,methods:["network","load","save","clear","addListener","removeListener","getChannel"].map(name=>({name,rtype:"promise"}))})),
  nativePromise:async(_,method,args)=>{
+   if(method==="network")return {wifi};
    if(method==="load")return {value:saved};
    if(method==="save")saved=args.value;
    if(method==="clear")saved=undefined;
-   if(method==="getChannel")return {version:"1.1.0.11-test",channel:"test"};
+   if(method==="getChannel")return {version:"1.1.1.1-test",channel:"test"};
    return {};
  }};
  const ctx=dom.getInternalVMContext();
@@ -113,6 +114,20 @@ await click("返回我的");await wait(400);
 assert.deepEqual([...doc.querySelectorAll("[data-mine] dd")].map(x=>x.textContent),["1","1","1"]);
 assert.equal(head,1);
 console.log("Remembered cold offline edit, restart, route outage, reconnection, auto-off, directional checks, lost network, pull and recovery passed");
+// A recovered snapshot needs explicit upload. Establish a new baseline,
+ // then exercise automatic reconnect while Wi-Fi is required.
+await click("同步中心");await click("从本地同步到云端");set(selector,email);await wait();await click(confirm);
+assert.equal(head,2);
+await click("自动同步");await click("确认开启自动同步");await click("仅 Wi-Fi 下自动同步");await click("返回我的");await wait(400);
+network=false;await event("offline");mode("离线模式");
+await click("打开记账栏目");await click("记一笔");set('[aria-label="金额（元）"]',"5");await click("记上这一笔");await wait(500);
+await click("打开我的栏目");mode("离线模式");network=true;await event("online");await wait(1950);
+mode("云端同步");assert.equal(head,2);assert.match(doc.body.textContent,/等待 Wi-Fi/);
+wifi=true;
+for(let i=0;i<65&&head===2;i++)await wait();
+assert.equal(head,3);assert.equal(JSON.parse(version.payload).records.length,2);
+await event("online");await wait(1750);assert.equal(head,3);
+console.log("Offline edit, cellular revalidation, Wi-Fi-only resume exactly once passed");
 const valid=JSON.parse(saved);
 saved=JSON.stringify({...valid,binding:{...valid.binding,replica:randomUUID()}});network=false;
 await boot();locked();saved=JSON.stringify(valid);await boot();await click("打开我的栏目");mode("离线模式");
