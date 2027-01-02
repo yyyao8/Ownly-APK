@@ -1,7 +1,7 @@
 import {suspend,type Bills} from "./bills";
-import { dbToSnapshot, readTables, type DbData } from "./localData";
-import { SyncError, type login } from "./auth";
-export type Session = Awaited<ReturnType<typeof login>>;
+import { archiveOriginal, dbToSnapshot, readTables, type DbData } from "./localData";
+import { SyncError, type Session } from "./auth";
+export type {Session};
 export const names = ["accounts","asset_records","installment_details","deposits","goals",
   "allocations","salaries","subscriptions","records"];
 export function empty():DbData { return Object.fromEntries(names.map(k=>[k,[]])); }
@@ -35,7 +35,7 @@ export async function digest(payload:string) {
     n=>n.toString(16).padStart(2,"0")).join("");
 }
 export type State={bills?:Bills;seq:number; book:DbData; base:number; synced:string; dirty:boolean; editSeq?:number; lastSync?:{base:number;at:string}; backupTime?:{id:number;at:string}; backups:number[]};
-export function storeFor(session:Session){
+function transactions(session:Pick<Session,"owner"|"ledger">){
   // No changes to the original database or widget receipts.
   const name="ownly-account-v1-"+session.owner+"-"+session.ledger;
   function tx<T>(run:(s:IDBObjectStore,done:(v:T)=>void)=>void):Promise<T>{
@@ -53,6 +53,33 @@ export function storeFor(session:Session){
       };
     });
   }
+  return tx;
+}
+
+// No database version change: the previous client updates "current" and leaves
+// this separate identity marker intact. Never invent an empty offline copy.
+export async function verifyReplica(identity:Pick<Session,"owner"|"site"|"ledger">,expected?:string){
+  const tx=transactions(identity);
+  const key=[identity.owner,identity.site,identity.ledger].join(":");
+  return tx<string>((s,done)=>{
+    const marker=s.get("replica"), current=s.get("current");
+    current.onsuccess=()=>{
+      const existing=marker.result;
+      if(existing!==undefined||expected!==undefined){
+        if(existing?.key!==key||!existing?.id||!current.result||
+          (expected!==undefined&&existing.id!==expected)){s.transaction.abort();return}
+        done(existing.id);
+        return;
+      }
+      const id=crypto.randomUUID();
+      if(current.result===undefined)
+        s.add({seq:0,book:empty(),base:0,synced:"",dirty:false,backups:[]} satisfies State,"current");
+      s.add({key,id},"replica");done(id);
+    };
+  });
+}
+export function storeFor(session:Session){
+  const tx=transactions(session);
   async function read(){
     const result=await tx<State>((s,done)=>{
       const q=s.get("current");
@@ -151,17 +178,38 @@ export async function original(){
   const {widget_receipts:_, ...book}=await readTables();
   encode(book);return book;
 }
+export const hasRows=(book:DbData)=>names.some(k=>book[k]!.length>0);
+export const pristine=(s:State)=>s.seq===0&&!s.dirty&&!s.base&&!s.synced&&!s.backups.length&&!s.bills&&!hasRows(s.book);
+export function migrationDecision(session:Session,skip=false){
+  return transactions(session)<boolean>((table,done)=>{
+    if(skip){table.put(true,"migration-dismissed");done(true);return}
+    const flag=table.get("migration-dismissed");
+    flag.onsuccess=()=>done(flag.result===true);
+  });
+}
 export async function push(session:Session,store:Store,state:State,review:Remote,source?:DbData){
   const current=await store.read();
   requireValid(state.seq===current.seq && review.revision===review.head);
   if(source){
-    requireValid(current.seq===0 && review.head===0 && encode(await original())===encode(source));
+    requireValid(pristine(current)&&review.head===0&&hasRows(source)&&encode(await original())===encode(source));
   }
   const book=source??current.book;
   const payload=encode(book);
   if(new TextEncoder().encode(payload).length>1048576)
     throw new SyncError("账本超过本版 1 MiB 同步限制，数据仍在本机。");
   const hash=await digest(payload);
+  if(source){
+    await archiveOriginal(payload,hash);
+    const latest=await remote(session);
+    requireValid(pristine(await store.read()));
+    if(latest.head){
+      // An acknowledgement may have been lost. Only adopt an exact, immutable
+      // first revision; never upload again or merge with a populated target.
+      if(latest.head!==1||latest.hash!==hash)
+        throw new SyncError("目标账本已有数据，已停止迁移，请在同步中心重新对账。");
+      return store.save(current,{book,base:1,synced:hash,dirty:false});
+    }
+  }
   if(hash===review.hash) return store.save(current,{base:review.head,synced:hash,dirty:false});
   // Never write a stale local image on top of a remote edit without a separate conflict decision.
   const reply=await session.request({action:"push",base:review.head,digest:hash,payload});

@@ -7,7 +7,7 @@ import { storeFor } from "./book";
 import { RestoreScreen } from "./RestoreScreen";
 import type { RestoreStep } from "./auth";
 import { useEffect, useRef, useState } from "react";
-import { register, resend, confirm, login, SyncError } from "./auth";
+import { loginHint, register, resend, confirm, login, SyncError } from "./auth";
 
 type Session = Awaited<ReturnType<typeof login>>;
 const primary = "w-full rounded-full bg-[var(--accent)] px-4 py-3 text-sm font-medium text-[var(--on-accent)] disabled:opacity-50";
@@ -164,7 +164,7 @@ export function Login({enter,local}:{enter:(session:Session,ready:QueryClient)=>
                 })}>{seconds ? seconds+" 秒后重发" : "重发验证码"}</button>
             </> : <>
               <label className="block text-sm">邮箱
-                <input id="auth-email" className={field} defaultValue={address} disabled={busy}
+                <input id="auth-email" className={field} defaultValue={mode==="login"?address||loginHint():""} disabled={busy}
                   type="email" autoCapitalize="none" required />
               </label>
               <PasswordField id="auth-password" busy={busy} signup={mode==="signup"} label={mode==="signup"?"设置密码":"密码"}/>

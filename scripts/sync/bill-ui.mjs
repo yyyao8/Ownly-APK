@@ -32,7 +32,7 @@ async function launch(dir,stage){
  w.androidBridge={};
  w.Capacitor={nativeCallback:()=>1,PluginHeaders:[{name:"SessionVault",methods:[{name:"load",rtype:"promise"}]},
  {name:"App",methods:[{name:"addListener"},{name:"removeListener",rtype:"promise"}]},{name:"AppUpdater",methods:[{name:"getChannel",rtype:"promise"}]}],
- nativePromise:async(_,method)=>method==="getChannel"?{version:stage===2?"1.1.9-test":"1.1.0.10-test",channel:"test"}:{}};
+ nativePromise:async(_,method)=>method==="getChannel"?{version:stage===2?"1.1.0.10-test":"1.1.0.11-test",channel:"test"}:{}};
  const path=dir+"/assets/",ctx=dom.getInternalVMContext();
  const mod=new vm.SourceTextModule(readFileSync(path+readdirSync(path).find(n=>/^index-.*js$/.test(n)),"utf8"),{context:ctx});
  await mod.link(()=>{});await mod.evaluate();
@@ -46,9 +46,6 @@ async function launch(dir,stage){
  }
  try{
    await click("仅本地使用");await wait(280);
-   if(stage===2){
-     assert.ok(!find("快捷自动"));epoch=w.localStorage.getItem("ownly-bills-rollback");assert.ok(epoch);return;
-   }
    await click("快捷自动");assert.match(doc.body.textContent,/订阅与分期/);
    if(!stage){
     assert.equal((await table("records"))?.length??0,0);
@@ -68,7 +65,7 @@ async function launch(dir,stage){
     await click("新增自动扣款");await input("名称","话费");await input("金额（元）","19");await input("支付账户","wallet");await click("到期自动记账");await click("保存并启用");
     doc.dispatchEvent(new w.Event("visibilitychange"));await wait();
    }
-   if(stage===3)assert.match(doc.body.textContent,/版本回退后请核对/);
+   if(stage>0)assert.ok(find("暂停"));
  }finally{dom.window.close()}
 }
 for(const [stage,dir] of [current,current,rollback,current].entries()){

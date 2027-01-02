@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import { api,createApi,widget } from "../../client/src/api";
 import { readTables } from "../../client/src/localData";
-import {storeFor,remote,original,push,pull,encode,digest,type Session} from "../../client/src/book";
+import {migrationDecision,storeFor,remote,original,push,pull,encode,digest,type Session} from "../../client/src/book";
 
 const record=(id:string,amount:number)=>({table:"records" as const,id,
   fields:{type:"支出",category:"餐饮",amount,date:"2026-12-25"}});
@@ -23,6 +23,10 @@ const session:Session={owner:crypto.randomUUID(),ledger:crypto.randomUUID(),site
   }};
 const s=storeFor(session);
 const initial=await s.read();
+assert.equal(await migrationDecision(session),false);
+await migrationDecision(session,true);
+assert.equal(await migrationDecision(session),true);
+assert.equal(await migrationDecision({...session,owner:crypto.randomUUID()}),false);
 const first=await remote(session);
 assert.equal(first.head,0);
 const copy=await original();
@@ -32,6 +36,18 @@ assert.equal(versions.length,0);
 lose=true;await assert.rejects(push(session,s,initial,first,copy));lose=false;
 assert.equal((await s.read()).seq,0);
 await push(session,s,initial,first,copy);
+assert.equal(versions.length,1);
+assert.deepEqual((await s.read()).book,copy);
+await assert.rejects(push(session,s,initial,first,copy));
+const archived=await new Promise<any>((resolve,reject)=>{
+ const q=indexedDB.open("ownly-local",1);
+ q.onerror=()=>reject(q.error);
+ q.onsuccess=()=>{
+   const db=q.result,tx=db.transaction("tables"),get=tx.objectStore("tables").get("before-copy-"+versions[0].digest);
+   get.onsuccess=()=>resolve(get.result);tx.oncomplete=()=>db.close();
+ };
+});
+assert.deepEqual(archived.rows,old);
 assert.equal(versions.length,1);
 const alternative=storeFor({...session,owner:crypto.randomUUID(),ledger:crypto.randomUUID()});
 assert.equal((await alternative.read()).book.records!.length,0);
@@ -48,6 +64,10 @@ assert.equal(local.dirty,true);
 const prior=await remote(session);
 const other=encode({...copy,records:[]});
 await session.request({action:"push",base:1,payload:other,digest:await digest(other)});
+await assert.rejects(push(session,s,local,first,copy));
+await assert.rejects(push(session,alternative,await alternative.read(),first,copy));
+assert.equal((await alternative.read()).seq,0);
+assert.equal(versions.length,2);
 await assert.rejects(push(session,s,local,prior));
 await assert.rejects(pull(session,s,local,prior));
 assert.equal((await s.read()).book.records!.length,3);

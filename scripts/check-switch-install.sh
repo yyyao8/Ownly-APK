@@ -44,12 +44,25 @@ install() {
   echo "$installed"
 }
 install prior.apk 15 1.1.2-cloud.1-test
-install normal.apk 24 1.1.9-test
+install normal.apk 25 1.1.0.10-test
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+for setting in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$setting" 0; done
+adb shell wm size 720x1560
+adb shell wm density 320
+ledger(){
+  adb shell am start -W -n "$pkg/com.young.ownly.MainActivity"
+  python3 scripts/sync/upgrade.py "$1"
+  adb shell am force-stop "$pkg"
+}
+sleep 15
+ledger seed
 for round in 1 2; do
-  install Ownly-v1.1.0.10-test.apk 25 1.1.0.10-test
-  install Ownly-local-v1.1.9-test.apk 25 1.1.9-test
+  install Ownly-v1.1.0.11-test.apk 26 1.1.0.11-test
+  install Ownly-local-v1.1.0.10-test.apk 26 1.1.0.10-test
 done
-install Ownly-v1.1.0.10-test.apk 25 1.1.0.10-test
+install Ownly-v1.1.0.11-test.apk 26 1.1.0.11-test
+ledger verify
 echo "Repeated same-code installs passed on Android 15"
 
 python3 scripts/sync/android-bills.py

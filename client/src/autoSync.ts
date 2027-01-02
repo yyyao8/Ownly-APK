@@ -47,7 +47,7 @@ export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem
   function stop(){
     clearTimeout(timer);task?.abort();task=undefined;
   }
-  const ready=()=>live&&!held&&!busy&&(!globalThis.document||!document.hidden);
+  const ready=()=>live&&(!session.connection||session.connection.mode()==="online")&&!held&&!busy&&(!globalThis.document||!document.hidden);
   const eligible=(s:State)=>s.dirty&&s.seq===s.editSeq&&!!s.base&&!!s.synced;
   function schedule(){
     clearTimeout(timer);
@@ -81,7 +81,10 @@ export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem
     clearTimeout(timer);
     automatic=!explicit;
     const token=task=new AbortController();
-    const guard=()=>token.signal.throwIfAborted();
+    const guard=()=>{
+      token.signal.throwIfAborted();
+      if(session.connection&&session.connection.mode()!=="online")throw new Unavailable("当前为离线模式。");
+    };
     const scoped:Session={...session,request:async body=>{
       guard();
       if(!explicit&&view.wifiOnly){

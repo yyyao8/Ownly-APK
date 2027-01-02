@@ -4,7 +4,7 @@ import { Repeat2 } from "lucide-react";
 import { Center, Feedback, SwipeRow, useHidden, cancel } from "./Actions";
 import { Transfers } from "./Transfers";
 import { cancelManualLogin } from "./Login";
-import { ProfileAccount, SyncCard, SyncPanel, useBook } from "./Sync";
+import { MigrationPrompt, ProfileAccount, SyncCard, SyncPanel, useBook } from "./Sync";
 import { bundledPair, isBeta, compareBeta, normalTest, refreshPair, type Release } from "./packageChannels";
 import { requestRelease } from "./releaseRequest";
 import { useMonthPlaceholder } from "./monthPlaceholder";
@@ -79,7 +79,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.0.10";
+const APP_VERSION = "1.1.0.11";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -7866,7 +7866,7 @@ function BottomNav({
 }
 
 export function App() {
-  const {api,account,opened,switchTo} = useBook();
+  const {api,account,opened,switchTo,offline} = useBook();
   const queryClient = useQueryClient();
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>("overview");
@@ -8092,6 +8092,7 @@ export function App() {
 
   return (
     <div className="min-h-screen">
+      {account&&data&&<MigrationPrompt review={()=>openSubPage("data")}/>}
       {exitToast ? (
         <div className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] left-1/2 z-[100] -translate-x-1/2 rounded-full bg-[var(--text)] px-4 py-2 text-sm text-white shadow-lg" role="status">
           再滑一次退出
@@ -8533,12 +8534,14 @@ export function App() {
               {tab === "mine" ? (
                 <div className="flex flex-col gap-2.5" data-mine>
                   <section className="glass rounded-[var(--radius)] px-4 py-2.5" aria-label="账本概况">
-                    <button type="button" aria-label={account?"个人与设置，管理账户、偏好与数据":"登录或注册"}
+                    <button type="button" aria-label={account?"个人与设置，管理账户、偏好与数据，"+(offline?"离线模式":"云端同步"):"登录或注册"}
                       onClick={()=>account?openSubPage("profile"):switchTo()} className="flex w-full items-center gap-3 pb-2.5 text-left">
                       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]"><UserRound size={22} strokeWidth={1.7}/></span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-[family-name:var(--font-ledger)] text-[15px] font-semibold leading-tight text-[var(--text)]">{account?.session.email??"登录或注册"}</span>
-                        <span className="mt-1 block text-xs text-[var(--dim)]">{account?"已登录 · 云端账本":"未登录 · 仅本地使用"}</span>
+                        <span className="mt-1 flex items-center gap-1.5 text-xs text-[var(--dim)]">
+                          {account?<><i aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{backgroundColor:offline?"#92999b":"#269263"}}/>{offline?"离线模式":"云端同步"}</>:"未登录 · 仅本地使用"}
+                        </span>
                       </span>
                       <ChevronRight size={17} className="shrink-0 text-[var(--dim)]"/>
                     </button>

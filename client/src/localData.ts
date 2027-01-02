@@ -491,6 +491,33 @@ export async function readTables(): Promise<DbData> {
   } finally { db.close(); }
 }
 
+// Freeze the original ledger in its own database before the first network
+// write. Include local-only keys in the archive, never in the uploaded rows.
+export async function archiveOriginal(expected:string,hash:string) {
+  const db=await openDb();
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(STORE,"readwrite",{durability:"strict"});
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(new Error("Original changed or archive unavailable"));
+      const store=tx.objectStore(STORE);
+      const rows:DbData={};
+      for(const table of TABLES){
+        const q=store.get(table);
+        q.onsuccess=()=>{rows[table]=q.result??[]};
+      }
+      const rules=store.get("automatic-v1");
+      const key="before-copy-"+hash;
+      const archive=store.get(key);
+      archive.onsuccess=()=>{
+        const {widget_receipts:_,...data}=rows;
+        if(JSON.stringify(data)!==expected){tx.abort();return}
+        if(!archive.result)store.add({rows,rules:rules.result,at:new Date().toISOString()},key);
+      };
+    });
+  } finally {db.close()}
+}
+
 // Device rules live outside TABLES: never copy them into another ledger.
 export async function readLocalBills():Promise<Bills|undefined>{
   const db=await openDb();
