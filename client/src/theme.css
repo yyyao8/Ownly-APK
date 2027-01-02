@@ -402,12 +402,27 @@ html[data-hatch-view="widget"][data-hatch-size="watch_round"] {
 .page-fit:has(section[aria-label="收入统计"]) {
   min-height: 38rem;
 }
-@media (max-height: 800px) {
-  main:has(section[aria-label="收入统计"]) { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
-}
 @media (max-width: 370px) {
   section[aria-label="收入统计"] { padding-inline: 0.75rem; }
   section[aria-label="收入统计"] > div:first-child { gap: 0.35rem; }
   section[aria-label="收入统计"] h2 { white-space: nowrap; font-size: 1rem; }
   [aria-label="收入统计周期"] button { padding-inline: 0.55rem; }
 }
+
+/* Keep scrolling content outside the translucent header and bottom nav. */
+.ownly-tab-scroll {
+  position: fixed;
+  inset-inline: 0;
+  top: calc(4rem + env(safe-area-inset-top));
+  bottom: var(--tab-nav-height, calc(4.75rem + max(.75rem, env(safe-area-inset-bottom))));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 1rem .625rem;
+  padding: 1rem 1rem .625rem;
+}
+.ownly-tab-scroll > .tab-enter { max-width: 40rem; margin-inline: auto; }
+.account-shade {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.account-tip { left: calc(var(--tip) - 7px); top: -6px; }
+.account-options[data-side="above"] .account-tip { top: auto; bottom: -6px; }

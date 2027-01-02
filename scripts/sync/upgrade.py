@@ -93,3 +93,21 @@ else:
     find("打开记账栏目")
 find("12.34",False)
 print("Android 15: synthetic account and expense checked",mode,flush=True)
+
+if mode=="verify":
+    import os
+    from pathlib import Path
+    folder=Path(os.environ["RUNNER_TEMP"])/"screens"
+    folder.mkdir(exist_ok=True)
+    def capture(label):
+        time.sleep(1.5)
+        raw=subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=35)
+        assert raw.startswith(b"\x89PNG")
+        (folder/("android15-"+label+".png")).write_bytes(raw)
+    find("打开我的栏目")
+    capture("mine-top")
+    adb("input","swipe",360,1140,360,310,150)
+    capture("mine-scrolled")
+    find("关于 ownly",False)
+    capture("mine-end")
+    print("Android 15 scroll to About and header screenshots captured",flush=True)

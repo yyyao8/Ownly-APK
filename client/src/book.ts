@@ -34,7 +34,22 @@ export async function digest(payload:string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
     n=>n.toString(16).padStart(2,"0")).join("");
 }
-export type State={bills?:Bills;seq:number; book:DbData; base:number; synced:string; dirty:boolean; editSeq?:number; lastSync?:{base:number;at:string}; backupTime?:{id:number;at:string}; backups:number[]};
+// Cache only the totals of the last acknowledged payload. Earlier clients
+// can carry unknown fields forward, so bind the receipt to the exact sync.
+type Receipt={base:number;hash:string;at:string;values:string[]};
+export function metrics(book?:DbData){
+  if(!book)return;
+  const balance=(dbToSnapshot(book).accounts??[]).filter(a=>!a.archived).reduce((total,a)=>total+(a.balance??0),0);
+  return [(book.accounts?.length??0)+" 个",(book.records?.length??0)+" 笔",Object.values(book).reduce((n,t)=>n+t.length,0)+" 行",
+    "¥"+balance.toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2})];
+}
+export function confirmedMetrics(s?:State){
+  const receipt=s?.receipt;
+  if(!s||!receipt||receipt.base!==s.base||receipt.hash!==s.synced||receipt.at!==s.lastSync?.at||
+    !Array.isArray(receipt.values)||receipt.values.length!==4||!receipt.values.every(v=>typeof v==="string"))return;
+  return receipt.values;
+}
+export type State={receipt?:Receipt;bills?:Bills;seq:number; book:DbData; base:number; synced:string; dirty:boolean; editSeq?:number; lastSync?:{base:number;at:string}; backupTime?:{id:number;at:string}; backups:number[]};
 function transactions(session:Pick<Session,"owner"|"ledger">){
   // No changes to the original database or widget receipts.
   const name="ownly-account-v1-"+session.owner+"-"+session.ledger;
@@ -118,8 +133,12 @@ export function storeFor(session:Session){
       next.bills=structuredClone(next.bills);
       suspend(next.bills,"下载或恢复后请重新核对");
     }
-    if(!next.dirty && changes.synced && changes.base)
-      next.lastSync={base:next.base,at:new Date().toISOString()};
+    if(!next.dirty && changes.synced && changes.base){
+      requireValid(await digest(encode(next.book))===changes.synced);
+      const at=new Date().toISOString();
+      next.lastSync={base:next.base,at};
+      next.receipt={base:next.base,hash:changes.synced,at,values:metrics(next.book)!};
+    }
     encode(next.book);
     return tx<State>((s,done)=>{
       const q=s.get("current");
@@ -154,7 +173,7 @@ export async function remote(session:Session,revision:number|null=null){
   catch(error){
     if(revision!==null){
       const latest=await check(await session.request({action:"read",base:null}),null);
-      if(revision<=latest.head-3)throw new SyncError("该云端备份已过期，请重新检查并同步。");
+      if(revision<=latest.head-3)throw new SyncError("该云端备份已过期，请重新检查云端同步状态。");
     }
     throw error;
   }

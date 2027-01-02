@@ -5,10 +5,10 @@ import {RefreshCw,CloudUpload,ArrowUpDown,CloudCheck,Cloud,CloudAlert,UserRound,
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { selectWidget,api, createApi, serialize } from "./api";
-import { SyncError,restore,type RestoreStep } from "./auth";
-import { pristine, hasRows, migrationDecision, storeFor, remote, push, pull, summary, original, type Session, type Store, type State, type Remote } from "./book";
+import { Conflict,SyncError,restore,type RestoreStep } from "./auth";
+import { metrics, confirmedMetrics, pristine, hasRows, migrationDecision, storeFor, remote, push, pull, summary, original, type Session, type Store, type State, type Remote } from "./book";
 import { Login } from "./Login";
-import { dbToSnapshot,type DbData } from "./localData";
+import { type DbData } from "./localData";
 
 import { RestoreScreen } from "./RestoreScreen";
 
@@ -57,7 +57,10 @@ export function Books({children}:{children:ReactNode}){
         set({mode:"choose",epoch:scope.epoch});
       }
     }:undefined}
-    change={(session,ready)=>set({session,ready,epoch:scope.epoch+1,mode:session?"book":"choose"})}>{children}</BooksInstance>}
+    change={(session,ready)=>{
+      if(scope.session?.connection?.mode()==="invalid")warn("登录已失效或账号归属变化，请重新登录。");
+      set({session,ready,epoch:scope.epoch+1,mode:session?"book":"choose"});
+    }}>{children}</BooksInstance>}
   </>;
 }
 function BooksInstance({ready,session,children,change,opened}:{ready?:QueryClient;opened?:Scope["opened"];session?:Session;children:ReactNode;change:Scope["switchTo"]}){
@@ -115,8 +118,13 @@ const secondary="w-full rounded-2xl bg-[var(--accent-soft)] px-4 py-3 text-sm fo
 function dateLabel(value?:string){
   return value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString("zh-CN",{hour12:false}) : "时间未知（旧备份）";
 }
-// Offer the original, local-only book once per account replica. No account
-// data or credentials are read from any other replica.
+function syncTime(at?:string,known=false){
+  if(!at||!Number.isFinite(Date.parse(at)))return known?"时间未知":"尚未同步";
+  const d=new Date(at),two=(n:number)=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+two(d.getMonth()+1)+"-"+two(d.getDate())+" "+two(d.getHours())+":"+two(d.getMinutes())+":"+two(d.getSeconds());
+}
+
+// Offer the original, local-only book once per account replica.
 export function MigrationPrompt({review}:{review:()=>void}){
   const {account,offline}=useBook();
   const [offer,setOffer]=useState(false);
@@ -152,7 +160,7 @@ export function MigrationPrompt({review}:{review:()=>void}){
     className="m-auto w-[90%] max-w-sm rounded-3xl bg-white p-5 text-sm leading-relaxed text-[var(--text)] backdrop:bg-black/25">
     <h2 id="migration-heading" className={title}>是否将本地账本迁移到当前账号？</h2>
     <p className="my-3 break-all">{session.email}</p>
-    <p>原「仅本地使用」账本有数据。请在同步中心点击「检查并同步」，只有账号本机和云端都为空才能复制。原账本和备份保留，自动规则不迁移。</p>
+    <p>原「仅本地使用」账本有数据。请在同步中心点击「检查云端同步状态」，只有账号本机和云端都为空才能复制。原账本和备份保留，自动规则不迁移。</p>
     <p className={dim}>跳过后可在同步中心手动核对。</p>
     {error&&<p role="alert">{error}</p>}
     <div className="mt-4 flex gap-2"><button className={secondary} onClick={()=>void leave(false)}>跳过</button>
@@ -193,12 +201,6 @@ function Toggle({name,on,change,disabled}:{name:string;on:boolean;change:()=>voi
     className="flex h-7 w-12 shrink-0 items-center rounded-full bg-black/20 p-1 aria-checked:justify-end aria-checked:bg-[var(--accent)] disabled:opacity-50" onClick={change}>
     <span className="size-5 rounded-full bg-white shadow-sm"/></button>;
 }
-function metrics(book?:DbData){
-  if(!book)return;
-  const balance=(dbToSnapshot(book).accounts??[]).filter(a=>!a.archived).reduce((total,a)=>total+(a.balance??0),0);
-  return [(book.accounts?.length??0)+" 个",(book.records?.length??0)+" 笔",Object.values(book).reduce((n,t)=>n+t.length,0)+" 行",
-    "¥"+balance.toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2})];
-}
 function difference(state?:State,cloud?:Remote){
   if(!state?.dirty||!cloud||cloud.revision!==cloud.head||state.base!==cloud.head||state.synced!==cloud.hash)return;
   const rows=new Map((cloud.book.records??[]).map(r=>[r.id,r]));
@@ -220,7 +222,9 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
     catch{setMessage("无法保存设置，请检查设备存储。")}
   }
   const client=useQueryClient();
-  const [state,setState]=useState<State>();
+  const [loaded,setState]=useState<State>();
+  const state=view.current&&(!loaded||view.current.seq>=loaded.seq)?view.current:loaded;
+  const info=useRef<HTMLElement>(null);
   const [checked,setChecked]=useState<Remote>();
   const [snapshot,setSnapshot]=useState<DbData|null>();
   const id=state?.backups[0];
@@ -238,7 +242,10 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
   const [message,setMessage]=useState("");
   const result=useRef<HTMLDivElement>(null);
   useEffect(()=>{
-    if(review)result.current?.scrollIntoView?.({block:"nearest"});
+    if(review){
+      if(!intent&&!backups)info.current?.scrollIntoView?.({block:"start"});
+      else result.current?.scrollIntoView?.({block:"nearest"});
+    }
   },[review,intent]);
   const lock=useRef(false);
   useEffect(()=>{
@@ -256,6 +263,7 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
     finally{engine.working(false);lock.current=false;setBusy(false)}
   }
   function inspect(revision?:number,direction?:"upload"|"download"){
+    if(!direction&&!backups)info.current?.scrollIntoView?.({block:"start"});
     void run(async()=>{
       const current=await store.read();
       const cloud=await remote(session,revision);
@@ -273,6 +281,13 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
     if(next==="copy"&&!source)return;
     if(intent!==next){setConfirm("");setIntent(next);return}
     void run(async()=>{
+      if(next==="upload"){
+        const latest=await remote(session);
+        if(latest.head!==cloud.head||latest.hash!==cloud.hash){
+          engine.inspect(current,latest);
+          throw new Conflict("云端已变化，上传已停止，请重新核对。");
+        }
+      }
       const updated=next==="restore"&&backup?await store.save(current,{book:backup,dirty:true},true):
         next==="download"?await pull(session,store,current,cloud):
         await push(session,store,current,cloud,next==="copy"?source:undefined);
@@ -282,8 +297,8 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
       void client.invalidateQueries({queryKey:["finance-snapshot"]});
     });
   }
-  const labels={copy:"复制原本地账本到此账号并上传",upload:"从本地同步到云端",download:"从云端下载到本地",restore:"恢复这份本机备份"};
-  const local=metrics(state?.book),cloud=metrics(checked?.head?checked.book:undefined);
+  const labels={copy:"复制原本地账本到此账号并上传",upload:"上传本地至云端",download:"下载云端并替换",restore:"恢复这份本机备份"};
+  const local=metrics(state?.book),cloud=checked?metrics(checked.head?checked.book:undefined):confirmedMetrics(state);
   const failed=["网络失败","同步失败"].includes(view.status);
   const pending=difference(state,checked);
   const CloudIcon=failed||view.status==="冲突"?CloudAlert:view.status==="已同步"?CloudCheck:Cloud;
@@ -300,17 +315,12 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
         <div className="grid size-14 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]"><CloudIcon size={31}/></div>
         <div className="border-l border-[var(--border)] pl-3"><h2 className={title+" !text-xl"}>{view.status==="已同步"&&!checked?"上次已同步":view.status}</h2><p className={dim}>{note}</p></div>
       </div>
-      <p className={dim+" rounded-xl bg-black/[.035] px-3 py-2"}>上次同步　<span className="text-[var(--text)]">{view.last?dateLabel(view.last):view.known?"时间未知":"尚未同步"}</span></p>
     </section>
     {session.connection?.needsLogin&&<button className={secondary} disabled={busy} onClick={()=>{engine.close();switchTo()}}>联网重新登录后同步</button>}
-    <button className={primary+" flex items-center justify-center gap-2 !rounded-2xl "+title} disabled={busy||offline} onClick={()=>inspect()}><RefreshCw size={18} className={busy?"motion-safe:animate-spin":""}/>检查并同步</button>
-    {!review&&<div className="grid grid-cols-2 gap-2">
-      {(["upload","download"] as const).map(key=><button key={key} disabled={busy||offline} className={secondary+" !px-1 !text-xs"} onClick={()=>inspect(undefined,key)}>{labels[key]}</button>)}
-    </div>}
-    {!review&&<p className={dim}>{offline?"联网验证后可上传或下载。":"先核对双方版本和数据，再选择方向并确认。仅操作当前账号账本。"}</p>}
+    <button className={primary+" flex items-center justify-center gap-2 !rounded-2xl "+title} disabled={busy||offline} onClick={()=>inspect()}><RefreshCw size={18} className={busy?"motion-safe:animate-spin":""}/>检查云端同步状态</button>
     <section className={panel}>
       <div className="flex items-center justify-between gap-3">
-        <div><h2 className={title}>自动同步</h2><p className={dim}>仅在应用前台上传当前账号的编辑。<br/>首次同步和恢复后需手动核对。</p></div>
+        <div><h2 className={title}>自动同步</h2><p className={dim}>仅在前台上传当前账号的编辑，首次同步和恢复后需手动核对。</p></div>
         <Toggle name="自动同步" on={view.enabled} disabled={busy} change={()=>view.enabled?toggle(false):authorize(!authorizing)}/>
       </div>
       {authorizing&&<div className="space-y-2 rounded-xl bg-[var(--accent-soft)] p-3">
@@ -325,8 +335,11 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
         }}/>
       </div>
     </section>
-    <section className={panel}>
-      <h2 className={title}>账本信息</h2>
+    <section ref={info} className={panel+" scroll-mt-20"} aria-label="账本信息">
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <h2 className={title}>账本信息</h2>
+        <div className="ml-auto text-right text-xs text-[var(--dim)]">最近同步时间<span className="block tabular-nums text-[var(--text)]">{syncTime(view.last,view.known)}</span></div>
+      </div>
       <div className="flex items-center gap-2"><UserRound size={16}/>当前账号<span className="ml-auto min-w-0 break-all text-right">{session.email}</span></div>
       <table className="w-full table-fixed text-center font-[family-name:var(--font-ledger)] text-[13px]">
         <thead><tr className="border-y border-[var(--border)]"><th className="w-[28%]"/><th className="py-2">本机账本</th><th>云端账本</th></tr></thead>
@@ -335,6 +348,12 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
           <td className="break-all">{cloud?.[i]??(failed?"核对失败":checked?"暂无账本":"未核对")}</td>
         </tr>)}</tbody>
       </table>
+      <p className={dim}>{checked?"本次云端核对结果":cloud?"上次成功同步的云端数据，当前状态未核对。":"尚无已确认的云端统计。"}
+        {offline?" 离线时不能上传或下载，请先联网验证。":""}</p>
+      <div className="space-y-2">
+        {(["upload","download"] as const).map(key=><button key={key} className={secondary}
+          disabled={busy||offline} onClick={()=>inspect(undefined,key)}>{labels[key]}</button>)}
+      </div>
     </section>
     {!review&&<p className={dim+" text-center"}>若发现账本冲突，需手动核对后选择。</p>}
     </>:<section className={panel}>
@@ -359,8 +378,7 @@ function Account({session,store,engine,backups}:{session:Session;store:Store;eng
       </div>:<>
         {!backups&&review.cloud.head===0&&pristine(review.state)&&<button className={secondary} disabled={busy}
           onClick={()=>void run(async()=>{const source=await original();if(!hasRows(source))throw new SyncError("原本地账本暂无数据。");setReview({...review,source});setConfirm("");setIntent("copy")})}>核对原本地账本并迁移</button>}
-        {!backups&&<button disabled={busy||(!review.state.dirty&&!review.state.base)} className={secondary} onClick={()=>act("upload")}>{labels.upload}</button>}
-        <button disabled={busy||!review.cloud.revision} className={secondary} onClick={()=>act("download")}>{labels.download}</button>
+        {backups&&<button disabled={busy||!review.cloud.revision} className={secondary} onClick={()=>act("download")}>{labels.download}</button>}
         {backups&&review.cloud.revision>Math.max(1,review.cloud.head-2)&&<button disabled={busy} className={secondary} onClick={()=>inspect(review.cloud.revision-1)}>查看更早的备份</button>}
       </>}
     </div>}
@@ -394,7 +412,7 @@ export function SyncCard({sync,backup,refresh,refreshing}:{
   const view=useSyncExternalStore(engine?.subscribe??(()=>()=>{}),engine?.snapshot??(()=>undefined));
   const status=offline&&view?.status==="已同步"?"上次已同步":view?.status??(refreshing?"刷新中":"仅本机");
   const busy=view?["检查中","同步中","读取中"].includes(status):refreshing;
-  const last=view?.last?dateLabel(view.last):view?.known?"时间未知":"尚未同步";
+  const last=syncTime(view?.last,view?.known);
   return <>
     <section className="glass rounded-[var(--radius)] px-4 py-2.5">
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2.5">
@@ -403,14 +421,22 @@ export function SyncCard({sync,backup,refresh,refreshing}:{
           <i className="size-1.5 rounded-full" style={{background:status==="已同步"?"var(--accent)":view?"var(--amber)":"var(--dim)"}}/>{status}
         </span>
         <button className="flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white" disabled={busy}
-          onClick={()=>offline?void account?.session.connection?.reconnect().catch(e=>engine?.failure(e)):engine?void engine.check():refresh()}><RefreshCw size={14} className={busy?"motion-safe:animate-spin":""}/>刷新</button>
+          onClick={async()=>{
+            if(!engine||!account){refresh();return}
+            const link=account.session.connection;
+            if(link?.needsLogin){sync();return}
+            try{
+              if(offline)await link?.reconnect();
+              await engine.check();
+            }catch(e){engine.failure(e)}
+          }}><RefreshCw size={14} className={busy?"motion-safe:animate-spin":""}/>刷新</button>
       </div>
       <div className="grid grid-cols-2 items-center divide-x divide-[var(--border)] pt-2.5 text-center text-xs text-[var(--dim)]">
-        <div>上次同步<strong className={"mt-1 block font-[family-name:var(--font-ledger)] font-semibold text-[var(--text)] "+(view?.last?"text-[13px]":"text-[15px]")}>{view?last:"未启用"}</strong></div>
+        <div>上次同步<strong className={"mt-1 block font-[family-name:var(--font-ledger)] font-semibold text-[var(--text)] "+(view?.last?"text-[12px] tabular-nums":"text-[15px]")}>{view?last:"未启用"}</strong></div>
         <div>备份方式<strong className="mt-1 block font-[family-name:var(--font-ledger)] text-[15px] font-semibold text-[var(--text)]">{view?"云端":"本地"}</strong></div>
       </div>
       {account?.session.connection?.needsLogin&&<p className="text-center text-xs text-[var(--dim)]">请到同步中心联网重新登录</p>}
-      {["冲突","待核对","同步失败"].includes(status)&&<p className="text-center text-xs text-[var(--clay)]">请到同步中心核对账本</p>}
+      {["冲突","待核对","同步失败","网络失败"].includes(status)&&<p role="status" className="text-center text-xs text-[var(--clay)]">{status==="网络失败"?"暂时无法连接，请联网后重试。":"请到同步中心核对账本"}</p>}
     </section>
     <div className="grid grid-cols-2 gap-2.5 font-[family-name:var(--font-ledger)] text-[15px] font-semibold text-[var(--accent)]">
       <button className="glass card-press flex min-h-11 items-center justify-center gap-2 rounded-full py-2.5" onClick={sync}><ArrowUpDown size={18}/>同步中心</button>

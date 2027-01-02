@@ -44,7 +44,7 @@ install() {
   echo "$installed"
 }
 install prior.apk 15 1.1.2-cloud.1-test
-install normal.apk 25 1.1.0.10-test
+install normal.apk 26 1.1.1.1-test
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$setting" 0; done
@@ -58,10 +58,10 @@ ledger(){
 sleep 15
 ledger seed
 for round in 1 2; do
-  install Ownly-v1.1.1.1-test.apk 26 1.1.1.1-test
-  install Ownly-local-v1.1.0.10-test.apk 26 1.1.0.10-test
+  install Ownly-v1.1.1.2-test.apk 27 1.1.1.2-test
+  install Ownly-local-v1.1.1.1-test.apk 27 1.1.1.1-test
 done
-install Ownly-v1.1.1.1-test.apk 26 1.1.1.1-test
+install Ownly-v1.1.1.2-test.apk 27 1.1.1.2-test
 ledger verify
 echo "Repeated same-code installs passed on Android 15"
 

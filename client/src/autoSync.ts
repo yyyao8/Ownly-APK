@@ -1,10 +1,10 @@
 import {serialize,widget} from "./api";
 const verifiedWifi=async()=> (await widget.network()).wifi===true;
 import {Conflict,Unavailable,SyncError} from "./auth";
-import {remote,push,type State,type Session,type Store,type Remote} from "./book";
+import {remote,push,encode,digest,type State,type Session,type Store,type Remote} from "./book";
 
 type Status="等待 Wi-Fi"|"读取中"|"未同步"|"已同步"|"同步中"|"检查中"|"网络失败"|"冲突"|"待核对"|"同步失败";
-type View={wifiOnly:boolean;reason?:string;enabled:boolean;status:Status;last?:string;known?:boolean};
+type View={current?:State;wifiOnly:boolean;reason?:string;enabled:boolean;status:Status;last?:string;known?:boolean};
 function last(s:State){
   return {known:!!s.base,last:s.lastSync?.base===s.base?s.lastSync.at:undefined};
 }
@@ -58,7 +58,7 @@ export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem
     if(latest&&latest.seq>s.seq)return;
     latest=s;
 
-    update({...last(s),status:blocked?"冲突":s.dirty?(eligible(s)?"未同步":"待核对"):s.base?"已同步":"未同步"});
+    update({current:s,...last(s),status:blocked?"冲突":s.dirty?(eligible(s)?"未同步":"待核对"):s.base?"已同步":"未同步"});
   }
   const store:Store={...raw,save:async(...args)=>{
     const next=await raw.save(...args);
@@ -101,13 +101,23 @@ export function syncEngine(session:Session,raw:Store,prefs:Pick<Storage,"getItem
         guard();
         const current=await store.read();
         guard();
-        const upload=view.enabled&&eligible(current)&&!blocked;
+        const upload=(explicit||view.enabled)&&eligible(current)&&!blocked;
         if(!explicit&&!upload)return;
         update({status:upload?"同步中":"检查中"});
         const cloud=await remote(scoped);
         guard();
         inspect(current,cloud);
-        if(blocked||!upload)return;
+        if(blocked)return;
+        if(!upload){
+          // Only an explicit refresh with a matching, established baseline
+          // can acknowledge identical data without writing a cloud version.
+          if(explicit&&cloud.head&&!current.dirty){
+            if(await digest(encode(current.book))!==cloud.hash)throw new Conflict("本机内容与云端不一致，请核对。");
+            guard();
+            await store.save(current,{base:cloud.head,synced:cloud.hash,dirty:false});
+          }else if(explicit)update({status:"待核对"});
+          return;
+        }
         update({status:"同步中"});
         // push rechecks seq under the shared ledger lock; the server checks base.
         const guarded:Store={...store,save:(...args)=>{guard();return store.save(...args)}};

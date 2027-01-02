@@ -61,7 +61,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
@@ -79,7 +79,7 @@ const appUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
 // upsertFinanceRows row: strings capped at 200 chars, etc.), spread onto
 // every form input so page and server can't disagree.
 const FIELDS = { upsertFinanceRows: { rows: { fields: { maxLength: 200 } } } };
-const APP_VERSION = "1.1.1.1";
+const APP_VERSION = "1.1.1.2";
 let confirmedPair = bundledPair;
 
 const backDismissals: Array<{ id: symbol; dismiss: () => void }> = [];
@@ -2747,15 +2747,65 @@ function AccountBubbleSelect({
   onPickNone?: () => void;
 }) {
   const bubble = useBubble();
+  const trigger=useRef<HTMLButtonElement>(null);
+  const menu=useRef<HTMLDivElement>(null);
+  const bounds=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    if(!bubble.mounted)return;
+    const button=trigger.current!,panel=menu.current!,frame=bounds.current!;
+    const vv=window.visualViewport;
+    function place(){
+      const anchor=button.getBoundingClientRect();
+      const inset=getComputedStyle(frame);
+      const margin=(v:string)=>Math.max(16,parseFloat(v)||0);
+      const left=(vv?.offsetLeft??0)+margin(inset.paddingLeft);
+      const top=(vv?.offsetTop??0)+margin(inset.paddingTop);
+      const right=(vv?.offsetLeft??0)+(vv?.width??innerWidth)-margin(inset.paddingRight);
+      const bottom=(vv?.offsetTop??0)+(vv?.height??innerHeight)-margin(inset.paddingBottom);
+      const width=Math.min(Math.max(anchor.width,264),right-left);
+      const x=Math.max(left,Math.min(anchor.right-width,right-width));
+      // Leave space for the form actions whenever the viewport allows.
+      const above=anchor.top-top-9,below=bottom-anchor.bottom-9;
+      const available=below>135?below-60:below;
+      const up=available<225&&above>available;
+      const max=Math.max(0,Math.min(224,(bottom-top)*0.40,up?above:available));
+      const tip=Math.min(width-18,Math.max(18,anchor.right-18-x));
+      const y=up?anchor.top-9:anchor.bottom+9;
+      Object.assign(panel.style,{
+        width:width+"px",left:x+"px",top:up?"auto":Math.max(top,y)+"px",
+        bottom:up?Math.max(innerHeight-bottom,innerHeight-y)+"px":"auto",
+        transformOrigin:tip+"px "+(up?"bottom":"top"),
+      });
+      panel.style.setProperty("--tip",tip+"px");
+      panel.style.setProperty("--menu-height",max+"px");
+      panel.dataset.side=up?"above":"below";
+    }
+    place();
+    const sheet=button.closest('[role="dialog"]');
+    const raf=requestAnimationFrame(place);
+    window.addEventListener("resize",place);
+    sheet?.addEventListener("scroll",place);
+    sheet?.addEventListener("animationend",place);
+    vv?.addEventListener("resize",place);
+    vv?.addEventListener("scroll",place);
+    return ()=>{
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize",place);
+      sheet?.removeEventListener("scroll",place);
+      sheet?.removeEventListener("animationend",place);
+      vv?.removeEventListener("resize",place);
+      vv?.removeEventListener("scroll",place);
+    };
+  },[bubble.mounted]);
   const selected =
     accounts.find((a) => a.id === valueId) ??
     (allowNone ? null : (accounts[0] ?? null));
   const selectedIndex = selected ? accounts.indexOf(selected) : 0;
   return (
-    <div className="block">
+    <div className="block min-w-0">
       <span className="text-xs text-[var(--dim)]">{label}</span>
       <div className="relative mt-1">
-        <button
+        <button ref={trigger}
           type="button"
           aria-label={`${label}，当前${selected?.name ?? (allowNone ? "不关联账户" : "未选")}，点击选择`}
           aria-haspopup="true"
@@ -2779,24 +2829,21 @@ function AccountBubbleSelect({
             className={`shrink-0 text-[var(--dim)] transition-transform duration-300 ${bubble.expanded ? "rotate-180" : ""}`}
           />
         </button>
-        {bubble.mounted ? (
+        {bubble.mounted ? createPortal(
           <>
             <div
               aria-hidden
-              className="fixed inset-0 z-40"
+              ref={bounds} className="account-shade fixed inset-0 z-[60] touch-none"
               onClick={() => bubble.close()}
             />
             <div
               role="listbox"
               aria-label={label}
-              style={{ transformOrigin: "calc(100% - 18px) 0" }}
-              className={`${bubble.closing ? "popover-closing" : "popover-in"} absolute right-0 top-[calc(100%+8px)] z-50 w-[min(16rem,calc(100vw-3rem))]`}
+              ref={menu}
+              className={"account-options fixed z-[61] "+(bubble.closing ? "popover-closing" : "popover-in")}
             >
-              <span
-                aria-hidden
-                className="absolute -top-[7px] right-[12px] z-10 h-3.5 w-3.5 rotate-45 border-l border-t border-white/70 bg-white/95"
-              />
-              <div className="record-scroll max-h-64 overflow-y-auto overscroll-contain rounded-2xl border border-white/70 bg-white/95 p-1.5 shadow-[0_16px_40px_rgba(43,38,32,0.18)] backdrop-blur-xl">
+              <span aria-hidden className="account-tip absolute z-10 size-3.5 rotate-45 bg-white/95"/>
+              <div className="record-scroll max-h-[var(--menu-height)] overflow-y-auto overscroll-contain rounded-2xl border border-white/70 bg-white/95 p-1.5 shadow-[0_16px_40px_rgba(43,38,32,0.18)] backdrop-blur-xl">
                 {allowNone ? (
                   <button
                     type="button"
@@ -2855,7 +2902,7 @@ function AccountBubbleSelect({
                           className="h-2.5 w-2.5 shrink-0 rounded-full"
                           style={{ backgroundColor: accountColor(a, i) }}
                         />
-                        <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                        <span className="min-w-0 flex-1 break-all">{a.name}</span>
                         {a.isDefaultExpense && a.isDefaultIncome ? (
                           <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] text-[var(--accent)]">
                             默认
@@ -2869,7 +2916,7 @@ function AccountBubbleSelect({
                             默认收入
                           </span>
                         ) : null}
-                        <span className="shrink-0 text-xs tabular-nums text-[var(--dim)]">
+                        <span className="max-w-[35%] break-all text-xs tabular-nums text-[var(--dim)]">
                           {fmt(accountBalance(a))}
                         </span>
                         {active ? (
@@ -2881,7 +2928,7 @@ function AccountBubbleSelect({
                 )}
               </div>
             </div>
-          </>
+          </>,document.body
         ) : null}
       </div>
     </div>
@@ -5686,7 +5733,7 @@ function RecordEditForm({
         ) : null}
       </div>
       {type === "转账" ? (
-        <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
           <AccountBubbleSelect
             label="转出账户"
             accounts={accounts}
@@ -7822,8 +7869,16 @@ function BottomNav({
   tab: TabId;
   onSelect: (id: TabId) => void;
 }) {
+  const nav=useRef<HTMLElement>(null);
+  useLayoutEffect(()=>{
+    const el=nav.current!;
+    const size=()=>document.documentElement.style.setProperty("--tab-nav-height",Math.ceil(el.getBoundingClientRect().height)+"px");
+    const observer=new ResizeObserver(size);
+    size();observer.observe(el);
+    return ()=>{observer.disconnect();document.documentElement.style.removeProperty("--tab-nav-height")};
+  },[]);
   return (
-    <nav
+    <nav ref={nav}
       aria-label="栏目菜单"
       className="fixed inset-x-0 bottom-0 z-20 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
     >
@@ -8022,7 +8077,7 @@ export function App() {
     if (subTimer.current !== null) window.clearTimeout(subTimer.current);
     setSubPage(null);
     setSubClosing(false);
-    if(tab==="mine"||id==="mine")window.scrollTo(0,0);
+    if(tab===id)document.getElementById("tab-content")?.scrollTo?.(0,0);
     setTab(id);
   };
   // The二级页 scrolls itself; lock the page behind it while it is up.
@@ -8091,7 +8146,7 @@ export function App() {
     : { income: 0, expense: 0 };
 
   return (
-    <div className="min-h-screen">
+    <div className="fixed inset-0">
       {account&&data&&<MigrationPrompt review={()=>openSubPage("data")}/>}
       {exitToast ? (
         <div className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] left-1/2 z-[100] -translate-x-1/2 rounded-full bg-[var(--text)] px-4 py-2 text-sm text-white shadow-lg" role="status">
@@ -8106,20 +8161,7 @@ export function App() {
           {account&&tab!=="mine"&&<button className="ml-auto max-w-[65%] truncate text-xs text-[var(--accent)]" onClick={()=>openSubPage("data")}>{account.session.email} · 同步中心</button>}
         </div>
       </header>
-      <main
-        className={`mx-auto w-full max-w-2xl px-4 pt-[calc(5rem+env(safe-area-inset-top))] ${
-          tab === "overview" || tab === "savings" || tab === "mine"
-            ? // 总览 / 账户 / 我的高度不够时整页滑动，底部留出菜单的高度，
-              // 滑到底最后一张卡不被菜单遮住（见 .page-fit-grow）。
-              "pb-[calc(5rem+max(0.75rem,env(safe-area-inset-bottom)))]"
-            : tab === "records" || tab === "stats"
-              ? // 记账 / 统计都是一屏定高（.page-fit 已给底部
-                // 菜单留出高度），main 不再加底部内边距，免得整页
-                // 被撑高又能滑动。
-                "pb-0"
-              : "pb-28"
-        }`}
-      >
+      <main className="mx-auto w-full max-w-2xl px-4 pt-[calc(5rem+env(safe-area-inset-top))]">
         {snapshotQuery.isPending ? (
           <p className="py-16 text-center text-sm text-[var(--dim)]">正在打开账本…</p>
         ) : snapshotQuery.isError ? (
@@ -8160,7 +8202,8 @@ export function App() {
           </div>
         ) : (
           <>
-            <div key={tab} className="tab-enter space-y-4">
+            <div key={tab} id="tab-content" className="ownly-tab-scroll" inert={!!subPage}>
+            <div className="tab-enter space-y-4">
               {tab === "overview" ? (
                 <div className="page-fit-grow flex flex-col gap-2">
                   {/* 净资产（总资产 − 总负债）单独一整行在最上面，左对齐；
@@ -8611,6 +8654,7 @@ export function App() {
 
                 </div>
               ) : null}
+            </div>
             </div>
             {subPage === "installments" ? (
               <InstallmentDetailPage
